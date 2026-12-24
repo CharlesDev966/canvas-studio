@@ -12,6 +12,8 @@
         "destination": "/index.html"
       }
     ],
-    "site": "cloudie"
+    "site": "cloudie",
+    "cleanUrls": true,
+    "trailingSlash": false
   }
 }

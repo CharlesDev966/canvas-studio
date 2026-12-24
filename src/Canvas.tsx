@@ -109,6 +109,7 @@ export default function Canvas() {
 
   useEffect(() => {
     const el = host.current!, canvas = ref.current!
+    paper.project?.remove() // left over from an earlier visit to the studio
     paper.setup(canvas)
     const view = paper.view
     let space = false
@@ -875,7 +876,7 @@ export default function Canvas() {
       window.removeEventListener('keydown', keydown)
       window.removeEventListener('keyup', keyup)
       window.removeEventListener('blur', release)
-      paper.project.remove()
+      paper.project.activeLayer.removeChildren() // keep the project: panels measure shapes during render
     }
   }, [])
 

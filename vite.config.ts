@@ -1,11 +1,16 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import prerender from '@prerenderer/rollup-plugin'
+import { routes } from './src/routes.meta'
+
+const pages: string[] = Object.values(routes).map((r) => r.path)
 
 // Writes a service worker that stores every built file, so the app opens offline
 const offline = (): Plugin => ({
   name: 'offline',
   generateBundle(_, bundle) {
-    const files = [...new Set(['/', '/index.html', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png', ...Object.keys(bundle).map((f) => '/' + f)])]
+    // pages are cached by their clean URL: cached redirects from *.html would break offline loading
+    const files = [...new Set([...pages, '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png', ...Object.keys(bundle).filter((f) => !f.endsWith('.html')).map((f) => '/' + f)])]
     const version = `cloudie-${Date.now()}`
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const V = '${version}', FILES = ${JSON.stringify(files)}
@@ -14,7 +19,7 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) =
 self.addEventListener('fetch', (e) => {
   const r = e.request
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return
-  const saved = () => caches.match(r.mode === 'navigate' ? '/index.html' : r, { ignoreVary: true })
+  const saved = () => caches.match(r, { ignoreVary: true, ignoreSearch: r.mode === 'navigate' }).then((hit) => hit || (r.mode === 'navigate' ? caches.match('/') : hit))
   // pages try the network first so updates arrive; other files come from the cache
   e.respondWith(r.mode === 'navigate' ? fetch(r).catch(saved) : saved().then((hit) => hit || fetch(r)))
 })
@@ -22,4 +27,17 @@ self.addEventListener('fetch', (e) => {
   }
 })
 
-export default defineConfig({ plugins: [react(), offline()] })
+// Saves each route as static HTML in dist/, using headless Chrome
+const staticPages = () => prerender({
+  routes: pages,
+  renderer: '@prerenderer/renderer-puppeteer',
+  rendererOptions: {
+    renderAfterElementExists: 'meta[name="description"]',
+    inject: { prerender: true },
+    headless: true,
+    // Ubuntu-based systems block Chrome's sandbox; only our own build is loaded here
+    launchOptions: { args: ['--no-sandbox'], executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
+  }
+})
+
+export default defineConfig({ plugins: [react(), offline(), staticPages()] })

@@ -3,6 +3,8 @@ import { useBoard, sizes } from './board'
 import { useLibrary, importFont } from './library'
 import { toNodes, fit } from './pen'
 import { owners } from './geometry'
+import { useState } from 'react'
+import { removeBackground } from './cutout'
 
 const btn = 'w-full rounded-xl bg-bg px-2 py-2 disabled:opacity-40'
 const change = (id: string, patch: Partial<Shape>, key?: string) => useStore.getState().edit((all) => all.map((i) => (i.id === id ? { ...i, ...patch } : i)), key)
@@ -10,6 +12,12 @@ const change = (id: string, patch: Partial<Shape>, key?: string) => useStore.get
 export function ObjectTools({ s }: { s: Shape }) {
   const { tool, setTool, shapes, edit } = useStore()
   const size = useBoard((b) => b.size)
+  const [tolerance, setTolerance] = useState(40)
+  // always starts from the original, so the strength can be retried
+  const cut = async () => {
+    const original = s.original ?? s.image!
+    change(s.id, { original, image: await removeBackground(original, tolerance) })
+  }
   const nodes = toNodes(s)
   const slider = (label: string, value: number, min: number, max: number, patch: (n: number) => Partial<Shape>) => (
     <label className="block text-muted">{label}: {value}
@@ -28,6 +36,14 @@ export function ObjectTools({ s }: { s: Shape }) {
       {nodes && tool !== 'direct' && <button className={btn} onClick={() => setTool('direct')}>Edit nodes</button>}
       {nodes && tool === 'direct' && <button className={btn} disabled={s.type === 'pen' && !!s.nodes} onClick={() => change(s.id, fit(nodes.nodes, nodes.closed))}>Convert to path</button>}
       {s.type === 'rectangle' && <button className={btn} onClick={background}>Set as page background</button>}
+      {s.type === 'image' && <>
+        <h3 className="font-semibold">Background</h3>
+        <label className="block text-muted">Strength: {tolerance}
+          <input type="range" className="w-full" min={5} max={150} value={tolerance} onChange={(e) => setTolerance(e.target.valueAsNumber)} />
+        </label>
+        <button className={btn} onClick={cut}>Remove background</button>
+        {s.original && <button className={btn} onClick={() => change(s.id, { image: s.original, original: undefined })}>Restore background</button>}
+      </>}
       <h3 className="font-semibold">Effects</h3>
       {slider('Gaussian blur', s.blur ?? 0, 0, 40, (blur) => ({ blur }))}
       {slider('Shadow', s.shadow ?? 0, 0, 60, (shadow) => ({ shadow }))}

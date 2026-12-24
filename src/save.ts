@@ -37,7 +37,7 @@ export async function autosave() {
     clearTimeout(timer); timer = 0
     const { shapes } = useStore.getState()
     const { assets, fonts } = useLibrary.getState()
-    const used = [...shapes, ...assets.flatMap((a) => a.shapes)].flatMap((s): [string, string][] => (s.image ? [[s.image, images.get(s.image)!.src]] : []))
+    const used = [...shapes, ...assets.flatMap((a) => a.shapes)].flatMap((s): [string, string][] => [s.image, s.original].flatMap((k): [string, string][] => (k ? [[k, images.get(k)!.src]] : [])))
     db.transaction('doc', 'readwrite').objectStore('doc').put({ assets, fonts, shapes, images: used, size: useBoard.getState().size }, 'current')
   }
   const later = () => { clearTimeout(timer); timer = window.setTimeout(write, 400) }

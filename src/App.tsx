@@ -8,6 +8,20 @@ import ExportModal from './ExportModal'
 import Icon from './icons'
 import { useBoard, sizes } from './board'
 
+// bottom sheet on phones, floating side panel from 768px up
+const sheet = 'fixed inset-x-0 bottom-0 z-30 max-h-[55vh] overflow-auto rounded-t-3xl border border-line bg-panel shadow-xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(4rem+env(safe-area-inset-top))] md:bottom-24 md:max-h-none md:rounded-3xl md:pb-4'
+const isWide = () => window.matchMedia('(min-width: 768px)').matches
+
+function Tap({ icon, label, ...rest }: { icon: Parameters<typeof Icon>[0]['name']; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
+  const { on, ...props } = rest
+  return (
+    <button {...props} aria-label={label} title={label} aria-pressed={on}
+      className={`grid h-9 w-9 shrink-0 place-items-center whitespace-nowrap rounded-2xl disabled:opacity-40 ${on ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
+      <Icon name={icon} />
+    </button>
+  )
+}
+
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
@@ -134,7 +148,7 @@ function Properties() {
     useStore.getState().select([image.id])
   }
   return (
-    <aside className={`${card} right-3 top-16 bottom-24 w-60 overflow-auto p-4`}>
+    <aside className={`${sheet} p-4 md:left-auto md:right-3 md:w-60`}>
       <h2 className="mb-3 text-base font-semibold">Properties</h2>
       {!s ? <p className="text-muted">{selected.length ? `${selected.length} shapes selected.` : 'Select a shape to edit it.'}</p> : (
         <div key={s.id} className="space-y-3">
@@ -236,19 +250,32 @@ export default function App() {
     if (a >= 0 && b >= 0) next.splice(b, 0, ...next.splice(a, 1))
     return next
   })
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(isWide)
+  const [props, setProps] = useState(isWide)
+  // phones show one sheet at a time
+  const toggleLayers = () => { setOpen(!open); if (!isWide()) setProps(false) }
+  const toggleProps = () => { setProps(!props); if (!isWide()) setOpen(false) }
   const [dark, setDark] = useState(false)
   const toggleTheme = () => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }
 
   return (
     <main className="relative h-full">
       <Canvas />
-      <button className={`${card} left-3 top-3 px-4 py-2`} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Hide layers' : 'Show layers'}
-      </button>
-      <button className={`${card} right-3 top-3 px-4 py-2`} onClick={toggleTheme}>{dark ? 'Light mode' : 'Dark mode'}</button>
+      <header className="absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex items-center justify-between gap-2 overflow-x-auto rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10">
+        <Tap icon="layers" label="Layers" on={open} onClick={toggleLayers} />
+        <Tap icon="undo" label="Undo" disabled={!past.length} onClick={undo} />
+        <Tap icon="redo" label="Redo" disabled={!future.length} onClick={redo} />
+        <Tap icon="snap" label="Snap to grid" on={snap} onClick={toggleSnap} />
+        <Tap icon="grid" label="Show grid" on={grid} onClick={() => useBoard.setState({ grid: !grid })} />
+        <select aria-label="Canvas size" className="h-9 min-w-0 flex-1 truncate whitespace-nowrap rounded-2xl bg-bg px-2 md:max-w-xs" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
+          {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
+        </select>
+        <Tap icon={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme} />
+        <Tap icon="props" label="Properties" on={props} onClick={toggleProps} />
+      </header>
+      {(open || props) && <div aria-hidden className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => { setOpen(false); setProps(false) }} />}
       {open && (
-        <nav className={`${card} left-3 top-16 bottom-24 w-52 overflow-auto p-2`}>
+        <nav className={`${sheet} p-2 md:left-3 md:right-auto md:w-52`}>
           <h2 className="p-2 text-base font-semibold">Layers</h2>
           {!shapes.length && <p className="px-2 text-muted">Draw a shape to add a layer.</p>}
           {[...shapes].reverse().map((s) => (
@@ -267,23 +294,22 @@ export default function App() {
           ))}
         </nav>
       )}
-      <Properties />
-      <div className={`${card} left-1/2 top-3 flex -translate-x-1/2 gap-1 p-1`}>
-        <button className="rounded-2xl px-3 py-1 disabled:opacity-40" disabled={!past.length} onClick={undo}>Undo</button>
-        <button className="rounded-2xl px-3 py-1 disabled:opacity-40" disabled={!future.length} onClick={redo}>Redo</button>
-        <button className={`rounded-2xl px-3 py-1 ${snap ? 'bg-accent text-white' : ''}`} aria-pressed={snap} onClick={toggleSnap}>Snap to grid</button>
-        <button className={`rounded-2xl px-3 py-1 ${grid ? 'bg-accent text-white' : ''}`} aria-pressed={grid} onClick={() => useBoard.setState({ grid: !grid })}>Grid</button>
-        <select aria-label="Canvas size" className="rounded-2xl bg-bg px-2 py-1" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
-          {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
-        </select>
-      </div>
-      <div role="toolbar" aria-label="Tools" className={`${card} bottom-4 left-1/2 flex -translate-x-1/2 gap-1 p-2`}>
-        {tools.map(([id, label, key]) => (
-          <button key={id} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
-            className={`rounded-2xl p-3 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
-            <Icon name={id} />
-          </button>
+      {props && <Properties />}
+      <div className="absolute bottom-4 left-3 z-10 hidden gap-1 rounded-3xl border border-line bg-panel p-1 shadow-xl shadow-black/10 md:flex">
+        {([['Zoom out (-)', '−', 0.8], ['Zoom in (+)', '+', 1.25]] as const).map(([label, sign, factor]) => (
+          <button key={label} aria-label={label} title={label} className="h-10 w-10 rounded-2xl text-xl hover:bg-bg"
+            onClick={() => window.dispatchEvent(new CustomEvent('canvas-zoom', { detail: factor }))}>{sign}</button>
         ))}
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex max-w-[94vw] flex-nowrap gap-1 overflow-x-auto rounded-3xl border border-line bg-panel px-2 py-2 shadow-xl shadow-black/10">
+          {tools.map(([id, label, key]) => (
+            <button key={id} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
+              className={`shrink-0 whitespace-nowrap rounded-2xl p-3 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
+              <Icon name={id} />
+            </button>
+          ))}
+        </div>
       </div>
     </main>
   )

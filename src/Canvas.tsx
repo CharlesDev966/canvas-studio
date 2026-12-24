@@ -475,15 +475,60 @@ export default function Canvas() {
       draw()
     }
 
+    const zoomAt = (at: paper.Point, factor: number) => {
+      const before = view.viewToProject(at)
+      view.zoom = Math.max(0.05, Math.min(16, view.zoom * factor))
+      view.center = view.center.add(before.subtract(view.viewToProject(at)))
+      draw()
+    }
+    const zoomStep = (factor: number) => zoomAt(new paper.Point(view.viewSize.width / 2, view.viewSize.height / 2), factor)
+    const onZoom = (e: Event) => zoomStep((e as CustomEvent<number>).detail)
+
+    // Two fingers pinch and pan. Whatever the first finger started is rolled back.
+    const fingers = new Map<number, paper.Point>()
+    let pinching = false
+    let snapshot: (() => void) | null = null
+    const gesture = () => {
+      const [a, b] = [...fingers.values()]
+      return { mid: a.add(b).divide(2), gap: a.getDistance(b) }
+    }
+    const touchDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return down(e)
+      fingers.set(e.pointerId, local(e))
+      canvas.setPointerCapture(e.pointerId)
+      if (fingers.size === 1) {
+        const { shapes, past, future, selected, tool } = useStore.getState()
+        const anchors = pen && pen.map((n) => [...n]), points = [...poly]
+        snapshot = () => { pen = anchors; poly = points; useStore.setState({ shapes, past, future, selected, tool }) }
+        down(e)
+      } else if (!pinching) {
+        pinching = true; drag = null; guides = []
+        snapshot?.()
+        draw()
+      }
+    }
+    const touchMove = (e: PointerEvent) => {
+      if (!fingers.has(e.pointerId)) return move(e)
+      if (!pinching) { fingers.set(e.pointerId, local(e)); return move(e) }
+      if (fingers.size < 2) return
+      const old = gesture()
+      fingers.set(e.pointerId, local(e))
+      const now = gesture()
+      pan(now.mid.x - old.mid.x, now.mid.y - old.mid.y)
+      if (old.gap > 0) zoomAt(now.mid, now.gap / old.gap)
+    }
+    const touchUp = (e: PointerEvent) => {
+      const was = pinching
+      fingers.delete(e.pointerId)
+      if (!fingers.size) pinching = false
+      if (!was) up()
+    }
+    const noGesture = (e: Event) => e.preventDefault()
+
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       if (!e.ctrlKey && !e.metaKey) return pan(-e.deltaX, -e.deltaY)
-      const at = local(e)
-      const before = view.viewToProject(at)
-      const delta = Math.max(-50, Math.min(50, e.deltaY))
-      view.zoom = Math.max(0.1, Math.min(16, view.zoom * Math.exp(-delta * 0.005)))
-      view.center = view.center.add(before.subtract(view.viewToProject(at)))
-      draw()
+      zoomAt(local(e), Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.005))
     }
 
     const typing = (e: Event) => (e.target as HTMLElement).matches('input, textarea') || !!(e.target as HTMLElement).closest('dialog')
@@ -493,6 +538,8 @@ export default function Canvas() {
       if (e.code === 'Space') { e.preventDefault(); space = true; canvas.style.cursor = 'grab'; return }
       const key = e.key.toLowerCase()
       if (drag) return
+      // + and - zoom, with or without Ctrl/Cmd
+      if (['+', '=', '-', '_'].includes(e.key)) { e.preventDefault(); zoomStep(e.key === '+' || e.key === '=' ? 1.25 : 0.8); return }
       if (pen) {
         if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finishPen(false); return }
         if (e.key === 'Backspace' || e.key === 'Delete' || ((e.ctrlKey || e.metaKey) && key === 'z')) {
@@ -584,6 +631,8 @@ export default function Canvas() {
       if (s && toNodes(s)) { active = -1; st.select([s.id]); st.setTool('direct') }
     }
     canvas.addEventListener('dblclick', dblclick)
+    canvas.addEventListener('gesturestart', noGesture)
+    window.addEventListener('canvas-zoom', onZoom)
     const dragover = (e: DragEvent) => e.preventDefault()
     const drop = (e: DragEvent) => {
       e.preventDefault()
@@ -619,10 +668,10 @@ export default function Canvas() {
     resize.observe(el)
     const unsubscribe = useStore.subscribe(draw)
     const unsubscribeFx = useFx.subscribe(draw)
-    canvas.addEventListener('pointerdown', down)
-    canvas.addEventListener('pointermove', move)
-    canvas.addEventListener('pointerup', up)
-    canvas.addEventListener('pointercancel', up)
+    canvas.addEventListener('pointerdown', touchDown)
+    canvas.addEventListener('pointermove', touchMove)
+    canvas.addEventListener('pointerup', touchUp)
+    canvas.addEventListener('pointercancel', touchUp)
     canvas.addEventListener('wheel', wheel, { passive: false })
     window.addEventListener('keydown', keydown)
     window.addEventListener('keyup', keyup)
@@ -630,12 +679,14 @@ export default function Canvas() {
     return () => {
       resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
       canvas.removeEventListener('dblclick', dblclick)
+      canvas.removeEventListener('gesturestart', noGesture)
+      window.removeEventListener('canvas-zoom', onZoom)
       canvas.removeEventListener('dragover', dragover)
       canvas.removeEventListener('drop', drop)
-      canvas.removeEventListener('pointerdown', down)
-      canvas.removeEventListener('pointermove', move)
-      canvas.removeEventListener('pointerup', up)
-      canvas.removeEventListener('pointercancel', up)
+      canvas.removeEventListener('pointerdown', touchDown)
+      canvas.removeEventListener('pointermove', touchMove)
+      canvas.removeEventListener('pointerup', touchUp)
+      canvas.removeEventListener('pointercancel', touchUp)
       canvas.removeEventListener('wheel', wheel)
       window.removeEventListener('keydown', keydown)
       window.removeEventListener('keyup', keyup)

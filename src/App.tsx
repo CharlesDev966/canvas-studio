@@ -5,6 +5,8 @@ import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps } from './geometry'
 import FxPanel from './FxPanel'
 import ExportModal from './ExportModal'
+import Icon from './icons'
+import { useBoard, sizes } from './board'
 
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
@@ -147,6 +149,7 @@ function Properties() {
 
 export default function App() {
   const { tool, setTool, shapes, selected, select, edit, snap, toggleSnap, undo, redo, past, future } = useStore()
+  const { size, grid } = useBoard()
   const reorder = (from: string, to: string) => edit((all) => {
     const next = [...all], a = next.findIndex((i) => i.id === from), b = next.findIndex((i) => i.id === to)
     if (a >= 0 && b >= 0) next.splice(b, 0, ...next.splice(a, 1))
@@ -188,12 +191,16 @@ export default function App() {
         <button className="rounded-2xl px-3 py-1 disabled:opacity-40" disabled={!past.length} onClick={undo}>Undo</button>
         <button className="rounded-2xl px-3 py-1 disabled:opacity-40" disabled={!future.length} onClick={redo}>Redo</button>
         <button className={`rounded-2xl px-3 py-1 ${snap ? 'bg-accent text-white' : ''}`} aria-pressed={snap} onClick={toggleSnap}>Snap to grid</button>
+        <button className={`rounded-2xl px-3 py-1 ${grid ? 'bg-accent text-white' : ''}`} aria-pressed={grid} onClick={() => useBoard.setState({ grid: !grid })}>Grid</button>
+        <select aria-label="Canvas size" className="rounded-2xl bg-bg px-2 py-1" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
+          {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
+        </select>
       </div>
       <div role="toolbar" aria-label="Tools" className={`${card} bottom-4 left-1/2 flex -translate-x-1/2 gap-1 p-2`}>
         {tools.map(([id, label, key]) => (
-          <button key={id} title={`${label} (${key})`} aria-pressed={tool === id} onClick={() => setTool(id)}
-            className={`rounded-2xl px-4 py-2 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
-            {label}
+          <button key={id} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
+            className={`rounded-2xl p-3 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
+            <Icon name={id} />
           </button>
         ))}
       </div>

@@ -4,6 +4,7 @@ import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
 import { makeItem, boundsOf, isoMatrix } from './geometry'
 import { applyFx, useFx } from './fx'
+import { useBoard, sizes } from './board'
 
 let count = 0
 const names = { rectangle: 'Rectangle', ellipse: 'Ellipse', pen: 'Path', text: 'Text', facet: 'Low-poly', path: 'Path' }
@@ -32,6 +33,7 @@ function hit(p: paper.Point, shapes: Shape[]) {
 export default function Canvas() {
   const host = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLCanvasElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
   const print = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -148,6 +150,14 @@ export default function Canvas() {
         const g = axis === 'x' ? new paper.Path.Line([at, v.top], [at, v.bottom]) : new paper.Path.Line([v.left, at], [v.right, at])
         g.strokeColor = new paper.Color('#ff3b7f')
         g.strokeWidth = 1 / view.zoom
+      })
+      // white artboard, kept outside Paper so effects and SVG export skip it
+      const { size, grid } = useBoard.getState(), [, w, h] = sizes[size]
+      const corner = view.projectToView(new paper.Point(0, 0)), step = 40 * view.zoom
+      Object.assign(sheet.current!.style, {
+        left: `${corner.x}px`, top: `${corner.y}px`, width: `${w * view.zoom}px`, height: `${h * view.zoom}px`,
+        backgroundSize: `${step}px ${step}px`,
+        backgroundImage: grid ? 'linear-gradient(to right, #0000001a 1px, transparent 1px), linear-gradient(to bottom, #0000001a 1px, transparent 1px)' : 'none'
       })
       // keep the dot grid locked to the canvas
       const o = view.projectToView(new paper.Point(0, 0))
@@ -314,8 +324,19 @@ export default function Canvas() {
     }
     const release = () => { space = false; canvas.style.cursor = '' }
 
+    const fit = () => {
+      const [, w, h] = sizes[useBoard.getState().size]
+      const { width, height } = view.viewSize
+      const side = width > 900 ? 500 : 32
+      view.zoom = Math.max(0.05, Math.min((width - side) / w, (height - 180) / h))
+      view.center = new paper.Point(w / 2, h / 2)
+    }
+    let fitted = false
+    const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.size !== old.size) fit(); draw() })
+
     const resize = new ResizeObserver(() => {
       view.viewSize = new paper.Size(el.clientWidth, el.clientHeight)
+      if (!fitted) { fit(); fitted = true }
       draw()
     })
     resize.observe(el)
@@ -330,7 +351,7 @@ export default function Canvas() {
     window.addEventListener('keyup', keyup)
     window.addEventListener('blur', release)
     return () => {
-      resize.disconnect(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
+      resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerup', up)
@@ -345,6 +366,7 @@ export default function Canvas() {
 
   return (
     <div ref={host} className="absolute inset-0 bg-bg" style={{ backgroundImage: 'radial-gradient(var(--dot) 1px, transparent 1px)' }}>
+      <div ref={sheet} aria-hidden className="pointer-events-none absolute bg-white shadow-xl shadow-black/20" />
       <canvas ref={print} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas ref={ref} className="absolute inset-0 touch-none" />
     </div>

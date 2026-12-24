@@ -1,0 +1,8 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --bg:#f2f2f4; --panel:#fcfcfc; --fg:#252525; --muted:#8a8a8f; --line:#00000012; --accent:#0381fe; --dot:#0000001c; color-scheme:light }
+.dark { --bg:#000; --panel:#17171a; --fg:#f4f4f5; --muted:#8e8e93; --line:#ffffff14; --accent:#3e91ff; --dot:#ffffff1c; color-scheme:dark }
+html, body, #root { height:100%; margin:0; overflow:hidden }
+body { background:var(--bg); color:var(--fg); font:13px/1.4 "One UI Sans", Inter, system-ui, sans-serif }

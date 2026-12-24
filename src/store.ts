@@ -2,17 +2,28 @@ import { create } from 'zustand'
 
 import type { Facet } from './facet'
 
-export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet'
+export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame'
 export type Plane = 'top' | 'left' | 'right'
 export type Point = { x: number; y: number }
 export interface Shape {
-  id: string; type: Exclude<Tool, 'select' | 'facet'> | 'path'; name: string
+  id: string; type: Exclude<Tool, 'select' | 'facet'> | 'path' | 'image'; name: string
   x: number; y: number; width: number; height: number; rotation: number
   fill: string | null; stroke: string | null; strokeWidth: number
   points?: Point[] // pen only, normalised 0..1 within the box
   text?: string
   d?: string // boolean result, fitted to the box when drawn
   hidden?: boolean
+  group?: string
+  radius?: number
+  gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
+  lineHeight?: number
+  size?: number
+  align?: 'left' | 'center' | 'right'
+  spacing?: number // letter spacing in px at the 24px base size
+  font?: string
+  image?: string // key into the image cache, so undo history stays small
+  mask?: Shape // relative to the image box
+  weight?: number
   facet?: Facet
   iso?: Plane
   extrude?: { depth: number; count: number; angle: number } // angle in screen degrees, 90 = down
@@ -46,7 +57,7 @@ export const useStore = create<State>((set, get) => {
     if (before !== JSON.stringify(get().shapes)) set((s) => ({ past: [...s.past.slice(-99), before], future: [] }))
   }
   return {
-    tool: 'select', shapes: [], selected: [], snap: true, past: [], future: [],
+    tool: 'select', shapes: [], selected: [], snap: false, past: [], future: [],
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     toggleSnap: () => set((s) => ({ snap: !s.snap })),

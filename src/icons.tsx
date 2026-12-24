@@ -1,4 +1,5 @@
 const paths = {
+  frame: 'M7 3v18M17 3v18M3 7h18M3 17h18',
   select: 'M5 3l14 7-6 2-3 6z',
   rectangle: 'M4 5h16v14H4z',
   ellipse: 'M12 4a8 8 0 100 16 8 8 0 000-16z',

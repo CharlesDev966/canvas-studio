@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Canvas from './Canvas'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
-import { applyBoolean, booleanOps } from './geometry'
+import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
 import FxPanel from './FxPanel'
 import ExportModal from './ExportModal'
 import Icon from './icons'
@@ -11,7 +11,7 @@ import { useBoard, sizes } from './board'
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
-  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['text', 'Text', 'T'], ['facet', 'Facet', 'F']
+  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
 ]
 
 function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit: (n: number) => void }) {
@@ -106,8 +106,33 @@ function Properties() {
   const { shapes, selected, edit } = useStore()
   const [exporting, setExporting] = useState(false)
   const s = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
-  const operands = shapes.filter((i) => selected.includes(i.id) && !i.hidden && i.type !== 'text').length
-  const set = (patch: Partial<Shape>) => s && edit((all) => all.map((i) => (i.id === s.id ? { ...i, ...patch } : i)), s.id + Object.keys(patch))
+  const operands = shapes.filter((i) => selected.includes(i.id) && !i.hidden && !['text', 'image', 'frame'].includes(i.type)).length
+  const set = (patch: Partial<Shape>) => s && edit((all) => {
+    // resize the text box with its layout so letters are never squashed
+    if (s.type === 'text' && ['text', 'font', 'weight', 'lineHeight', 'spacing', 'size', 'align'].some((k) => k in patch)) {
+      const old = textSize(s), next = textSize({ ...s, ...patch })
+      patch = { ...patch, width: s.width * next.width / old.width, height: s.height * next.height / old.height }
+    }
+    // moving a frame by number carries its contents
+    const kids = s.type === 'frame' ? withKids(all, [s.id]) : []
+    const dx = (patch.x ?? s.x) - s.x, dy = (patch.y ?? s.y) - s.y
+    return all.map((i) => i.id === s.id ? { ...i, ...patch } : kids.includes(i.id) ? { ...i, x: i.x + dx, y: i.y + dy } : i)
+  }, s.id + Object.keys(patch))
+  const pair = shapes.filter((i) => selected.includes(i.id))
+  const image = pair.find((i) => i.type === 'image' && !i.mask)
+  const vector = pair.find((i) => ['rectangle', 'ellipse', 'path', 'pen'].includes(i.type))
+  const applyMask = () => {
+    if (!image || !vector) return
+    // store the shape in the image's own unrotated space
+    const a = -image.rotation * Math.PI / 180, cx = image.x + image.width / 2, cy = image.y + image.height / 2
+    const dx = vector.x + vector.width / 2 - cx, dy = vector.y + vector.height / 2 - cy
+    const mask: Shape = { ...vector, rotation: vector.rotation - image.rotation, iso: undefined, extrude: undefined, facet: undefined,
+      x: (cx + dx * Math.cos(a) - dy * Math.sin(a) - vector.width / 2 - image.x) / image.width,
+      y: (cy + dx * Math.sin(a) + dy * Math.cos(a) - vector.height / 2 - image.y) / image.height,
+      width: vector.width / image.width, height: vector.height / image.height }
+    edit((all) => all.filter((i) => i.id !== vector.id).map((i) => i.id === image.id ? { ...i, mask } : i))
+    useStore.getState().select([image.id])
+  }
   return (
     <aside className={`${card} right-3 top-16 bottom-24 w-60 overflow-auto p-4`}>
       <h2 className="mb-3 text-base font-semibold">Properties</h2>
@@ -122,16 +147,60 @@ function Properties() {
             <NumberField label="Stroke width" value={s.strokeWidth} min={0} onCommit={(strokeWidth) => set({ strokeWidth })} />
           </div>
           <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
+          {s.fill && !s.facet && <div className="flex gap-2">
+            <select aria-label="Fill type" className={field} value={s.gradient ? (s.gradient.radial ? 'radial' : 'linear') : 'solid'}
+              onChange={(e) => set({ gradient: e.target.value === 'solid' ? undefined : { radial: e.target.value === 'radial', to: s.gradient?.to ?? '#ffffff' } })}>
+              <option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option>
+            </select>
+            {s.gradient && <input type="color" aria-label="Gradient end color" value={s.gradient.to} onChange={(e) => set({ gradient: { ...s.gradient!, to: e.target.value } })} />}
+          </div>}
+          {s.fill && s.gradient && !s.facet && (() => {
+            const g = s.gradient, mid = g.mid ?? []
+            const save = (next: typeof mid) => set({ gradient: { ...g, mid: next } })
+            const change = (i: number, patch: Partial<typeof mid[number]>) => save(mid.map((m, j) => j === i ? { ...m, ...patch } : m))
+            return <div className="space-y-2">
+              {mid.map((m, i) => <div key={i} className="flex items-center gap-2">
+                <input type="color" aria-label={`Stop ${i + 1} color`} value={m.color} onChange={(e) => change(i, { color: e.target.value })} />
+                <input type="range" aria-label={`Stop ${i + 1} position`} min={0.01} max={0.99} step={0.01} value={m.at} className="min-w-0 flex-1" onChange={(e) => change(i, { at: e.target.valueAsNumber })} />
+                <button className="text-accent" onClick={() => save(mid.filter((_, j) => j !== i))}>Remove</button>
+              </div>)}
+              <button className="w-full rounded-xl bg-bg py-2" onClick={() => save([...mid, { color: '#3e91ff', at: 0.5 }])}>Add color stop</button>
+            </div>
+          })()}
           <ColorField label="Stroke" value={s.stroke} onChange={(stroke) => set({ stroke })} />
           {s.type === 'text' && (
             <label className="block text-muted">Content
-              <input className={`${field} mt-1 text-fg`} value={s.text} onChange={(e) => set({ text: e.target.value })} />
+              <textarea rows={3} className={`${field} mt-1 text-fg`} value={s.text} onChange={(e) => set({ text: e.target.value })} />
             </label>
           )}
-          {s.type !== 'text' && <FacetSection s={s} />}
-          <IsoSection s={s} set={set} />
+          {s.type === 'text' && <div className="flex gap-2">
+            <select aria-label="Font" className={field} value={s.font ?? 'sans-serif'} onChange={(e) => set({ font: e.target.value })}>
+              {['sans-serif', 'serif', 'monospace', 'cursive'].map((f) => <option key={f}>{f}</option>)}
+            </select>
+            <select aria-label="Weight" className={field} value={s.weight ?? 400} onChange={(e) => set({ weight: Number(e.target.value) })}>
+              <option value={300}>Light</option><option value={400}>Regular</option><option value={900}>Black</option><option value={700}>Bold</option>
+            </select>
+          </div>}
+          {s.type === 'text' && <div className="grid grid-cols-2 gap-2">
+            <NumberField label="Font size" value={s.size ?? 24} min={4} onCommit={(size) => set({ size })} />
+            <label className="block text-muted">Alignment
+              <select className={`${field} mt-1 text-fg`} value={s.align ?? 'left'} onChange={(e) => set({ align: e.target.value as Shape['align'] })}>
+                <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+              </select>
+            </label>
+            <NumberField label="Line height" value={s.lineHeight ?? 1.2} min={0.5} onCommit={(lineHeight) => set({ lineHeight })} />
+            <NumberField label="Letter spacing" value={s.spacing ?? 0} onCommit={(spacing) => set({ spacing })} />
+          </div>}
+          {!['text', 'image', 'frame'].includes(s.type) && <FacetSection s={s} />}
+          {!['image', 'frame'].includes(s.type) && <IsoSection s={s} set={set} />}
+          {s.type === 'frame' && <select aria-label="Frame preset" className={field} value="" onChange={(e) => { const [, width, height] = sizes[Number(e.target.value)]; set({ width, height }) }}>
+            <option value="" disabled>Apply a size preset</option>
+            {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
+          </select>}
         </div>
       )}
+      {pair.length === 2 && image && vector && <button className="mt-3 w-full rounded-xl bg-accent py-2 text-white" onClick={applyMask}>Mask with Shape</button>}
+      {s?.mask && <button className="mt-3 w-full rounded-xl bg-bg py-2" onClick={() => set({ mask: undefined })}>Remove mask</button>}
       <h3 className="mb-2 mt-4 font-semibold">Boolean</h3>
       <div className="grid grid-cols-2 gap-2">
         {(Object.keys(booleanOps) as (keyof typeof booleanOps)[]).map((op) => (
@@ -156,7 +225,7 @@ export default function App() {
     return next
   })
   const [open, setOpen] = useState(true)
-  const [dark, setDark] = useState(true)
+  const [dark, setDark] = useState(false)
   const toggleTheme = () => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }
 
   return (

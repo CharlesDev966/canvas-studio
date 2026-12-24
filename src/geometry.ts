@@ -20,6 +20,7 @@ export function makeItem(s: Shape): paper.Item {
   for (let i = e.count; i > 0; i--) {
     const copy = s.facet ? makeFace({ ...s, facet: undefined }) : face.clone()
     const f = 0.65 - 0.2 * (i / e.count) // farther is darker
+    if (s.gradient && s.fill) copy.fillColor = new paper.Color(s.fill)
     if (copy.fillColor) copy.fillColor = shade(copy.fillColor, f)
     if (copy.strokeColor) copy.strokeColor = shade(copy.strokeColor, f)
     copy.translate(new paper.Point({ length: (e.depth * i) / e.count, angle: e.angle }))
@@ -28,7 +29,69 @@ export function makeItem(s: Shape): paper.Item {
   return new paper.Group([...slices, face])
 }
 
+export const images = new Map<string, HTMLImageElement>()
+
+// Which frame holds each shape: the topmost one under its centre
+export function owners(all: Shape[]) {
+  const frames = all.filter((s) => s.type === 'frame').reverse(), map = new Map<string, Shape>()
+  for (const s of all) {
+    if (s.type === 'frame') continue
+    const f = frames.find((f) => new paper.Rectangle(f.x, f.y, f.width, f.height).contains(new paper.Point(s.x + s.width / 2, s.y + s.height / 2)))
+    if (f) map.set(s.id, f)
+  }
+  return map
+}
+
+export const withKids = (all: Shape[], ids: string[]) => {
+  const own = owners(all)
+  return all.filter((s) => ids.includes(s.id) || ids.includes(own.get(s.id)?.id ?? '')).map((s) => s.id)
+}
+
+export function render(all: Shape[], only = all.map((s) => s.id)): paper.Item[] {
+  const own = owners(all), list = all.filter((s) => only.includes(s.id) && !s.hidden && !own.get(s.id)?.hidden)
+  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? makeItem(s) : new paper.Group({
+    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), makeItem(s), ...list.filter((c) => own.get(c.id) === s).map(makeItem)],
+    clipped: true
+  }))
+}
+
+const ruler = document.createElement('canvas').getContext('2d')!
+
+// Laid out by hand so letter spacing also survives SVG export
+export function textItem(s: Shape): paper.Item {
+  const family = s.font ?? 'sans-serif', weight = s.weight ?? 400, size = s.size ?? 24, lead = size * (s.lineHeight ?? 1.2), gap = s.spacing ?? 0
+  ruler.font = `${weight} ${size}px ${family}`
+  const at = (content: string, x: number, y: number) =>
+    new paper.PointText({ point: [x, y], content, fontSize: size, fontFamily: family, fontWeight: weight, leading: lead })
+  const parts = (s.text || ' ').split('\n').flatMap((line, row) => {
+    const chars = Array.from(line)
+    const shift = -(ruler.measureText(line).width + gap * Math.max(0, chars.length - 1)) * ({ left: 0, center: 0.5, right: 1 }[s.align ?? 'left'])
+    if (!gap) return line ? [at(line, shift, row * lead)] : []
+    return chars.map((c, i) => at(c, shift + ruler.measureText(chars.slice(0, i).join('')).width + i * gap, row * lead))
+  })
+  return parts.length === 1 ? parts[0] : new paper.Group(parts.length ? parts : [at(' ', 0, 0)])
+}
+
+export function textSize(s: Shape) {
+  const item = textItem(s), size = item.bounds.size.clone()
+  item.remove()
+  return size
+}
+
 export function makeFace(s: Shape): paper.Item {
+  if (s.type === 'image') {
+    const box = new paper.Rectangle(s.x, s.y, Math.max(s.width, 1), Math.max(s.height, 1))
+    const raster = new paper.Raster(images.get(s.image!)!)
+    raster.bounds = box
+    let item: paper.Item = raster
+    const m = s.mask
+    if (m) {
+      const clip = makeFace({ ...m, x: s.x + m.x * s.width, y: s.y + m.y * s.height, width: m.width * s.width, height: m.height * s.height })
+      item = new paper.Group({ children: [clip, raster], clipped: true })
+    }
+    item.rotate(s.rotation, box.center)
+    return item
+  }
   const box = new paper.Rectangle(s.x, s.y, Math.max(s.width, 0.1), Math.max(s.height, 0.1))
   if (s.facet) {
     const group = facetItem(s)
@@ -37,7 +100,7 @@ export function makeFace(s: Shape): paper.Item {
     return group
   }
   let item: paper.Item
-  if (s.type === 'rectangle') item = new paper.Path.Rectangle(box)
+  if (s.type === 'rectangle' || s.type === 'frame') item = s.radius ? new paper.Path.Rectangle(box, new paper.Size(Math.min(s.radius, box.width / 2, box.height / 2), Math.min(s.radius, box.width / 2, box.height / 2))) : new paper.Path.Rectangle(box)
   else if (s.type === 'ellipse') item = new paper.Path.Ellipse(box)
   else if (s.type === 'path') {
     item = new paper.CompoundPath(s.d!)
@@ -49,10 +112,14 @@ export function makeFace(s: Shape): paper.Item {
       strokeCap: 'round', strokeJoin: 'round'
     })
   } else {
-    item = new paper.PointText({ point: [0, 0], content: s.text || ' ', fontSize: 24 })
+    item = textItem(s)
     item.bounds = box
   }
   item.fillColor = s.fill ? new paper.Color(s.fill) : null
+  if (s.fill && s.gradient) item.fillColor = new paper.Color({
+    gradient: { stops: [[s.fill, 0], ...(s.gradient.mid ?? []).map((m) => [m.color, m.at]).sort((a, b) => Number(a[1]) - Number(b[1])), [s.gradient.to, 1]], radial: s.gradient.radial },
+    origin: s.gradient.radial ? box.center : box.leftCenter, destination: box.rightCenter
+  } as any)
   item.strokeColor = s.stroke ? new paper.Color(s.stroke) : null
   item.strokeWidth = s.strokeWidth
   item.rotate(s.rotation, box.center)
@@ -71,7 +138,7 @@ export const booleanOps = { Unite: 'unite', Subtract: 'subtract', Intersect: 'in
 // Bottom layer is the base: Subtract removes everything above it.
 export function applyBoolean(op: keyof typeof booleanOps) {
   const { shapes, selected, edit, select } = useStore.getState()
-  const list = shapes.filter((s) => selected.includes(s.id) && !s.hidden && s.type !== 'text')
+  const list = shapes.filter((s) => selected.includes(s.id) && !s.hidden && !['text', 'image', 'frame'].includes(s.type))
   if (list.length < 2) return
   const items = list.map((s) => {
     const item = makeFace({ ...s, facet: undefined }) as paper.PathItem
@@ -104,7 +171,7 @@ export function artworkSVG() {
   const { shapes, selected } = useStore.getState()
   const list = shapes.filter((s) => !s.hidden && (!selected.length || selected.includes(s.id)))
   if (!list.length) return null
-  const group = new paper.Group(list.map(makeItem))
+  const group = new paper.Group(render(shapes, withKids(shapes, list.map((s) => s.id))))
   const b = group.strokeBounds
   const node = group.exportSVG({ precision: 2 }) as SVGElement
   group.remove()

@@ -2,32 +2,91 @@ import { useEffect, useRef } from 'react'
 import paper from 'paper'
 import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
-import { makeItem, boundsOf, isoMatrix } from './geometry'
+import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids } from './geometry'
 import { applyFx, useFx } from './fx'
 import { useBoard, sizes } from './board'
 
 let count = 0
-const names = { rectangle: 'Rectangle', ellipse: 'Ellipse', pen: 'Path', text: 'Text', facet: 'Low-poly', path: 'Path' }
+let clipboard: Shape[] = []
+const names = { rectangle: 'Rectangle', ellipse: 'Ellipse', pen: 'Path', text: 'Text', facet: 'Low-poly', path: 'Path', frame: 'Frame', image: 'Image' }
 
 function makeShape(type: Shape['type'], p: Point): Shape {
   const line = type === 'pen'
   return {
     id: crypto.randomUUID(), type, name: `${names[type]} ${++count}`,
     x: p.x, y: p.y, width: 0, height: 0, rotation: 0,
-    fill: line ? null : type === 'text' ? '#8e8e93' : '#b9bbc2',
+    fill: line ? null : type === 'frame' ? '#ffffff' : type === 'text' ? '#8e8e93' : '#b9bbc2',
     stroke: line ? '#3e91ff' : null, strokeWidth: 2
   }
 }
 
 function hit(p: paper.Point, shapes: Shape[]) {
-  return [...shapes].reverse().find((s) => {
-    if (s.hidden) return false
+  const own = owners(shapes), back = [...shapes].reverse()
+  return [...back.filter((s) => s.type !== 'frame'), ...back.filter((s) => s.type === 'frame')].find((s) => {
+    const f = own.get(s.id)
+    if (s.hidden || (f && !new paper.Rectangle(f.x, f.y, f.width, f.height).contains(p))) return false
     if (s.iso || s.extrude) return boundsOf(s).contains(p)
     const c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
     const q = p.rotate(-s.rotation, c)
     const pad = 4 / paper.view.zoom
     return Math.abs(q.x - c.x) <= s.width / 2 + pad && Math.abs(q.y - c.y) <= s.height / 2 + pad
   })
+}
+
+const spin = (x: number, y: number, a: number) => new paper.Point(x, y).rotate(a, new paper.Point(0, 0))
+const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+
+// Handles for one flat shape. Kinds 0-3 are corners.
+function handles(s: Shape) {
+  if (s.iso) return []
+  const z = paper.view.zoom, c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
+  const at = (x: number, y: number) => c.add(spin(x, y, s.rotation))
+  const list: { kind: number | 'rotate' | 'radius'; point: paper.Point }[] =
+    signs.map(([x, y], i) => ({ kind: i, point: at(x * s.width / 2, y * s.height / 2) }))
+  if (s.type !== 'frame') list.push({ kind: 'rotate', point: at(0, -s.height / 2 - 24 / z) })
+  if (s.type === 'rectangle' && !s.facet && Math.min(s.width, s.height) * z > 40) {
+    const d = Math.max(Math.min(s.radius ?? 0, s.width / 2, s.height / 2), 14 / z)
+    list.push({ kind: 'radius', point: at(d - s.width / 2, d - s.height / 2) })
+  }
+  return list
+}
+
+function reshape(o: Shape, kind: number | 'rotate' | 'radius', start: paper.Point, p: paper.Point, shift: boolean): Partial<Shape> {
+  const c = new paper.Point(o.x + o.width / 2, o.y + o.height / 2)
+  if (kind === 'rotate') {
+    const a = p.subtract(c).angle + 90
+    return { rotation: shift ? Math.round(a / 15) * 15 : a }
+  }
+  const local = (q: paper.Point) => q.subtract(c).rotate(-o.rotation, new paper.Point(0, 0))
+  if (kind === 'radius') {
+    const a = local(start), b = local(p)
+    const r = (o.radius ?? 0) + (b.x - a.x + b.y - a.y) / 2
+    return { radius: Math.max(0, Math.min(r, o.width / 2, o.height / 2)) }
+  }
+  const [sx, sy] = signs[kind]
+  const anchor = c.add(spin(-sx * o.width / 2, -sy * o.height / 2, o.rotation))
+  const v = p.subtract(anchor).rotate(-o.rotation, new paper.Point(0, 0))
+  let width = Math.max(1, v.x * sx), height = Math.max(1, v.y * sy)
+  if (shift && o.width && o.height) {
+    const k = Math.max(width / o.width, height / o.height)
+    width = o.width * k; height = o.height * k
+  }
+  const mid = anchor.add(spin(sx * width / 2, sy * height / 2, o.rotation))
+  return { x: mid.x - width / 2, y: mid.y - height / 2, width, height }
+}
+
+function copies(list: Shape[], offset: number): Shape[] {
+  const groups = new Map<string, string>()
+  const frame = list.find((s) => s.type === 'frame')
+  return list.map((s) => {
+    if (s.group && !groups.has(s.group)) groups.set(s.group, crypto.randomUUID())
+    return { ...s, id: crypto.randomUUID(), name: `${s.name} copy`, group: s.group && groups.get(s.group), x: s.x + (frame && offset ? frame.width + 40 : offset), y: s.y + (frame ? 0 : offset) }
+  })
+}
+
+const withGroups = (all: Shape[], ids: string[]) => {
+  const groups = new Set(all.filter((s) => s.group && ids.includes(s.id)).map((s) => s.group))
+  return all.filter((s) => ids.includes(s.id) || (!s.hidden && groups.has(s.group))).map((s) => s.id)
 }
 
 export default function Canvas() {
@@ -45,7 +104,8 @@ export default function Canvas() {
     type Box = paper.Rectangle
     let drag:
       | { mode: 'pan'; x: number; y: number }
-      | { mode: 'move'; id: string; before: string; start: paper.Point; box: Box; moved: boolean }
+      | { mode: 'move'; id: string; before: string; base: string; alt: boolean; start: paper.Point; box: Box; moved: boolean }
+      | { mode: 'gizmo'; kind: number | 'rotate' | 'radius'; orig: Shape; before: string; start: paper.Point }
       | { mode: 'marquee'; start: paper.Point; end: paper.Point; base: string[] }
       | { mode: 'draw'; id: string; before: string; start: paper.Point; trail: paper.Point[] }
       | null = null
@@ -106,7 +166,7 @@ export default function Canvas() {
       if (useStore.getState().tool !== 'facet') poly = []
       const { shapes, selected } = useStore.getState()
       paper.project.activeLayer.removeChildren()
-      const art = shapes.filter((s) => !s.hidden).map(makeItem)
+      const art = render(shapes)
       const printing = useFx.getState().mode !== 'off'
       post.style.display = printing ? '' : 'none'
       if (printing) {
@@ -126,9 +186,9 @@ export default function Canvas() {
         outline.strokeWidth = line
         outline.rotate(s.rotation, box.center)
         if (s.iso) outline.transform(isoMatrix(s.iso, box.center))
-        if (chosen.length === 1) outline.segments.forEach((seg) => {
-          const dot = new paper.Path.Circle(seg.point, 4 / view.zoom)
-          dot.fillColor = new paper.Color('#fff')
+        if (chosen.length === 1) handles(s).forEach((h) => {
+          const dot = new paper.Path.Circle(h.point, 5 / view.zoom)
+          dot.fillColor = new paper.Color(h.kind === 'radius' ? '#ffb000' : '#fff')
           dot.strokeColor = accent
           dot.strokeWidth = line
         })
@@ -190,6 +250,9 @@ export default function Canvas() {
         return
       }
       if (st.tool === 'select') {
+        const one = st.selected.length === 1 ? st.shapes.find((i) => i.id === st.selected[0] && !i.hidden) : undefined
+        const h = one && handles(one).find((i) => i.point.getDistance(p) * view.zoom < 9)
+        if (one && h) { drag = { mode: 'gizmo', kind: h.kind, orig: one, before: JSON.stringify(st.shapes), start: p }; return }
         const s = hit(p, st.shapes)
         if (!s) {
           const base = e.shiftKey ? st.selected : []
@@ -198,12 +261,12 @@ export default function Canvas() {
           return
         }
         let ids = st.selected
-        if (e.shiftKey) ids = ids.includes(s.id) ? ids.filter((i) => i !== s.id) : [...ids, s.id]
-        else if (!ids.includes(s.id)) ids = [s.id]
+        if (e.shiftKey) ids = ids.includes(s.id) ? ids.filter((i) => !withGroups(st.shapes, [s.id]).includes(i)) : [...ids, ...withGroups(st.shapes, [s.id])]
+        else if (!ids.includes(s.id)) ids = withGroups(st.shapes, [s.id])
         st.select(ids)
         if (!ids.includes(s.id)) return
         const box = st.shapes.filter((i) => ids.includes(i.id)).map(boundsOf).reduce((a, b) => a.unite(b))
-        drag = { mode: 'move', id: s.id, before: JSON.stringify(st.shapes), start: p, box, moved: false }
+        drag = { mode: 'move', id: s.id, before: JSON.stringify(st.shapes), base: JSON.stringify(st.shapes), alt: e.altKey, start: p, box, moved: false }
         return
       }
       const before = JSON.stringify(st.shapes)
@@ -217,7 +280,7 @@ export default function Canvas() {
         return
       }
       if (st.tool === 'pen') shape.points = [{ x: 0, y: 0 }]
-      st.live([...st.shapes, shape])
+      st.live(st.tool === 'frame' ? [shape, ...st.shapes] : [...st.shapes, shape])
       st.select([shape.id])
       drag = { mode: 'draw', id: shape.id, before, start: p, trail: [p] }
     }
@@ -233,22 +296,34 @@ export default function Canvas() {
       let p = view.viewToProject(local(e))
       const st = useStore.getState()
       guides = []
+      if (drag.mode === 'gizmo') {
+        const { orig, kind, start } = drag, patch = reshape(orig, kind, start, p, e.shiftKey)
+        st.live(st.shapes.map((s) => s.id === orig.id ? { ...s, ...patch } : s))
+        return
+      }
       if (drag.mode === 'marquee') {
         drag.end = p
         const area = new paper.Rectangle(drag.start, p), base = drag.base
-        st.select(st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && area.intersects(boundsOf(s)))).map((s) => s.id))
+        st.select(withGroups(st.shapes, st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && (s.type === 'frame' ? area.contains(boundsOf(s)) : area.intersects(boundsOf(s))))).map((s) => s.id)))
         return
       }
       if (drag.mode === 'move') {
         let d = p.subtract(drag.start)
         if (!drag.moved && d.length * view.zoom < 3) return
         drag.moved = true
+        let ids = withKids(JSON.parse(drag.base), st.selected)
+        if (drag.alt) {
+          const all: Shape[] = JSON.parse(drag.base), added = copies(all.filter((s) => ids.includes(s.id)), 0)
+          drag.base = JSON.stringify([...all, ...added]); drag.alt = false
+          ids = added.map((s) => s.id)
+          st.select(ids)
+        }
         const b = drag.box, o = others(st.selected)
         d = d.add(new paper.Point(
           snapAxis('x', [b.left + d.x, b.center.x + d.x, b.right + d.x], o),
           snapAxis('y', [b.top + d.y, b.center.y + d.y, b.bottom + d.y], o)))
-        const orig: Shape[] = JSON.parse(drag.before)
-        st.live(orig.map((s) => st.selected.includes(s.id) ? { ...s, x: s.x + d.x, y: s.y + d.y } : s))
+        const orig: Shape[] = JSON.parse(drag.base)
+        st.live(orig.map((s) => ids.includes(s.id) ? { ...s, x: s.x + d.x, y: s.y + d.y } : s))
         return
       }
       const id = drag.id
@@ -270,13 +345,15 @@ export default function Canvas() {
       drag = null
       guides = []
       const st = useStore.getState()
-      if (done?.mode === 'move') {
+      if (done?.mode === 'gizmo') st.commit(done.before)
+      else if (done?.mode === 'move') {
         if (done.moved) st.commit(done.before)
       } else if (done?.mode === 'draw') {
         const s = st.shapes.find((i) => i.id === done.id)!
         if (s.width < 3 && s.height < 3) {
           st.live(s.type === 'pen' ? st.shapes.filter((i) => i !== s)
-            : st.shapes.map((i) => i === s ? { ...i, width: 100, height: 100 } : i))
+            : st.shapes.map((i) => i !== s ? i : s.type === 'frame'
+            ? { ...i, width: sizes[useBoard.getState().size][1], height: sizes[useBoard.getState().size][2] } : { ...i, width: 100, height: 100 }))
           if (s.type === 'pen') st.select([])
         }
         st.commit(done.before)
@@ -305,16 +382,49 @@ export default function Canvas() {
       if (drag) return
       if (poly.length && e.key === 'Enter') { e.preventDefault(); closePoly(); return }
       if (poly.length && e.key === 'Escape') { poly = []; draw(); return }
+      const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
+      if (arrow && st.selected.length) {
+        e.preventDefault()
+        const n = e.shiftKey ? 10 : 1, moving = withKids(st.shapes, st.selected)
+        st.edit((all) => all.map((s) => moving.includes(s.id) ? { ...s, x: s.x + arrow[0] * n, y: s.y + arrow[1] * n } : s), 'nudge' + st.selected)
+        return
+      }
       if (e.ctrlKey || e.metaKey) {
+        if (key === 'c' && st.selected.length) {
+          e.preventDefault()
+          const ids = withKids(st.shapes, st.selected)
+          clipboard = st.shapes.filter((s) => ids.includes(s.id))
+        }
+        if (key === 'v' && clipboard.length) {
+          e.preventDefault()
+          const added = copies(clipboard, 20)
+          st.edit((all) => [...all, ...added])
+          st.select(added.map((s) => s.id))
+          clipboard = added
+        }
+        if (key === 'd' && st.selected.length) {
+          e.preventDefault()
+          // in place; frames go alongside so the two don't fight over contents
+          const offset = st.shapes.some((s) => s.type === 'frame' && st.selected.includes(s.id)) ? 1 : 0
+          const added = copies(st.shapes.filter((s) => withKids(st.shapes, st.selected).includes(s.id)), offset)
+          st.edit((all) => [...all, ...added])
+          st.select(added.map((s) => s.id))
+        }
+        if (key === 'g') {
+          e.preventDefault()
+          const group = e.shiftKey ? undefined : crypto.randomUUID()
+          if (e.shiftKey || st.selected.length > 1) st.edit((all) => all.map((s) => st.selected.includes(s.id) ? { ...s, group } : s))
+        }
         if (key === 'z' || key === 'y') { e.preventDefault(); key === 'y' || e.shiftKey ? st.redo() : st.undo() }
         if (key === 'a') { e.preventDefault(); st.select(st.shapes.filter((i) => !i.hidden).map((i) => i.id)) }
         return
       }
       if (e.altKey) return
-      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', t: 'text', f: 'facet' } as const)[e.key.toLowerCase() as 'v']
+      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', t: 'text', f: 'frame', l: 'facet' } as const)[e.key.toLowerCase() as 'v']
       if (tool) st.setTool(tool)
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selected.length) {
-        st.edit((all) => all.filter((i) => !st.selected.includes(i.id)))
+        const gone = withKids(st.shapes, st.selected)
+        st.edit((all) => all.filter((i) => !gone.includes(i.id)))
         st.select([])
       }
     }
@@ -334,6 +444,33 @@ export default function Canvas() {
     let fitted = false
     const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.size !== old.size) fit(); draw() })
 
+    const dragover = (e: DragEvent) => e.preventDefault()
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      const at = view.viewToProject(local(e))
+      Array.from(e.dataTransfer?.files ?? []).filter((f) => /^image\/(png|jpeg|svg\+xml)$/.test(f.type)).forEach((file, i) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const img = new Image()
+          img.onload = () => {
+            const w = img.width || 300, h = img.height || 300, k = Math.min(1, 600 / Math.max(w, h))
+            const key = crypto.randomUUID()
+            images.set(key, img)
+            const shape: Shape = { ...makeShape('image', new paper.Point(at.x - w * k / 2 + i * 20, at.y - h * k / 2 + i * 20)), name: file.name, width: w * k, height: h * k, image: key, fill: null }
+            const st = useStore.getState()
+            st.edit((all) => [...all, shape])
+            st.select([shape.id])
+            st.setTool('select')
+          }
+          img.onerror = () => alert(`Could not read ${file.name}.`)
+          img.src = reader.result as string
+        }
+        reader.readAsDataURL(file)
+      })
+    }
+    canvas.addEventListener('dragover', dragover)
+    canvas.addEventListener('drop', drop)
+
     const resize = new ResizeObserver(() => {
       view.viewSize = new paper.Size(el.clientWidth, el.clientHeight)
       if (!fitted) { fit(); fitted = true }
@@ -352,6 +489,8 @@ export default function Canvas() {
     window.addEventListener('blur', release)
     return () => {
       resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
+      canvas.removeEventListener('dragover', dragover)
+      canvas.removeEventListener('drop', drop)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerup', up)

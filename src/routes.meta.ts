@@ -9,9 +9,9 @@ export const routes = {
     description: 'Draw vector shapes, add halftone and dither print effects, and export PNG, SVG, GIF or stickers in your browser.'
   },
   backdrop: {
-    path: '/backdrop', name: 'Backdrop generator',
-    title: 'Backdrop Generator: gradient and pattern backgrounds | Cloudie',
-    description: 'Make gradient, mesh, wave and dot backgrounds in your own colours and download them as PNG for posts, stories and screenshots.'
+    path: '/backdrop', name: 'Backdrop',
+    title: 'Backdrop: beautiful screenshot backgrounds | Cloudie',
+    description: 'Put screenshots on gradient and mesh backgrounds with window frames, shadows and text, then export a full-resolution PNG.'
   }
 } as const
 

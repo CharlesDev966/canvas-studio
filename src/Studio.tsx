@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import Seo from './Seo'
 import Canvas from './Canvas'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
@@ -319,10 +320,11 @@ export default function Studio() {
 
   return (
     <main className="relative h-full">
+      <Seo page="studio" />
       <Canvas />
       <h1 className="sr-only">Cloudie vector design studio</h1>
       <p className="sr-only">Draw shapes, add print effects and export PNG, SVG, GIF or stickers in your browser.</p>
-      <Link to="/backdrop" className="absolute right-3 top-3 z-10 hidden rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10 xl:block">Backdrop generator</Link>
+      <Link to="/backdrop" className="absolute right-3 top-3 z-10 hidden rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10 xl:block">Backdrop tool</Link>
       <div className="pointer-events-none absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex flex-col items-center md:inset-x-0">
         <header className={`pointer-events-auto flex items-center gap-2 rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10 ${bar ? 'w-full justify-between overflow-x-auto md:w-auto md:max-w-[94vw]' : ''}`}>
           <img src="/icon-192.png" alt="Cloudie" className="hidden h-8 w-8 shrink-0 rounded-xl md:block" />
@@ -370,7 +372,7 @@ export default function Studio() {
             </div>
           ))}
           <Library />
-          <Link to="/backdrop" className="mt-3 block rounded-xl bg-bg py-2 text-center">Backdrop generator</Link>
+          <Link to="/backdrop" className="mt-3 block rounded-xl bg-bg py-2 text-center">Backdrop tool</Link>
         </nav>
       )}
       {props && <Properties />}

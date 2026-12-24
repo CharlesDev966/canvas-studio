@@ -2,11 +2,11 @@ import { create } from 'zustand'
 
 import type { Facet } from './facet'
 
-export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'direct'
+export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node'
 export type Plane = 'top' | 'left' | 'right'
 export type Point = { x: number; y: number }
 export interface Shape {
-  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'direct'> | 'path' | 'image'; name: string
+  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'node'> | 'path' | 'image'; name: string
   x: number; y: number; width: number; height: number; rotation: number
   fill: string | null; stroke: string | null; strokeWidth: number
   points?: Point[] // pen only, normalised 0..1 within the box

@@ -3,9 +3,9 @@ import paper from 'paper'
 import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
 import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids } from './geometry'
-import { N, pathOf, fit as fitNodes, toNodes, insertAt, constrain, overlay } from './pen'
+import { N, pathOf, read, fit as fitNodes, toNodes, insertAt, constrain, overlay, kindOf, convert, dragHandle, bend, relax, CORNER, SMOOTH, SYMMETRIC, AUTO } from './pen'
 import { applyFx, useFx } from './fx'
-import { useBoard, sizes } from './board'
+import { useBoard, useView, sizes } from './board'
 import { paths } from './icons'
 
 let count = 0
@@ -121,9 +121,11 @@ export default function Canvas() {
       | { mode: 'marquee'; start: paper.Point; end: paper.Point; base: string[] }
       | { mode: 'draw'; id: string; before: string; start: paper.Point; trail: paper.Point[] }
       | { mode: 'anchor'; index: number; closing: boolean }
-      | { mode: 'node'; id: string; index: number; part: 0 | 2 | 4; orig: N[]; closed: boolean; before: string; start: paper.Point; changed: boolean }
+      | { mode: 'node'; id: string; index: number; part: 0 | 2 | 4; orig: N[]; closed: boolean; before: string; start: paper.Point; changed: boolean; keep: number[] }
+      | { mode: 'segment'; id: string; index: number; time: number; orig: N[]; closed: boolean; before: string; start: paper.Point; changed: boolean }
+      | { mode: 'nodebox'; id: string; nodes: N[]; start: paper.Point; end: paper.Point; base: number[]; had: boolean; moved: boolean }
       | null = null
-    let pen: N[] | null = null, active = -1
+    let pen: N[] | null = null, picked = new Set<number>(), pickedFor = ''
     let guides: { axis: 'x' | 'y'; at: number }[] = []
 
     // Alignment with other shapes wins; otherwise the first line lands on the grid.
@@ -215,9 +217,13 @@ export default function Canvas() {
       const tool = useStore.getState().tool
       if (!space) canvas.style.cursor = cursorFor(tool)
       if (tool !== 'pen' && pen) { const nodes = pen; pen = null; queueMicrotask(() => commitPen(nodes, false)) }
-      const editing = tool === 'direct' && selected.length === 1 ? shapes.find((s) => s.id === selected[0] && !s.hidden) : undefined
+      const editing = tool === 'node' && selected.length === 1 ? shapes.find((s) => s.id === selected[0] && !s.hidden) : undefined
       const vector = editing && toNodes(editing)
-      if (vector) overlay(vector.nodes, vector.closed, active, view.zoom)
+      if ((editing?.id ?? '') !== pickedFor) { picked = new Set(); pickedFor = editing?.id ?? '' }
+      if (vector) {
+        picked = new Set([...picked].filter((i) => i < vector.nodes.length))
+        overlay(vector.nodes, vector.closed, picked, view.zoom)
+      }
       if (pen) {
         const snapped = cursor && nearStart(cursor)
         if (cursor && drag?.mode !== 'anchor') {
@@ -226,14 +232,14 @@ export default function Canvas() {
           preview.strokeColor = accent
           preview.strokeWidth = line
         }
-        overlay(pen, false, pen.length - 1, view.zoom)
+        overlay(pen, false, new Set([pen.length - 1]), view.zoom)
         if (snapped) {
           const ring = new paper.Path.Circle(new paper.Point(pen[0][0], pen[0][1]), 9 / view.zoom)
           ring.strokeColor = accent
           ring.strokeWidth = line
         }
       }
-      const chosen = tool === 'direct' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)
+      const chosen = tool === 'node' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)
       chosen.forEach((s) => {
         const box = new paper.Rectangle(s.x, s.y, s.width, s.height)
         const outline = new paper.Path.Rectangle(box)
@@ -248,7 +254,7 @@ export default function Canvas() {
           dot.strokeWidth = line
         })
       })
-      if (drag?.mode === 'marquee') {
+      if (drag?.mode === 'marquee' || drag?.mode === 'nodebox') {
         const m = new paper.Path.Rectangle(drag.start, drag.end)
         m.strokeColor = accent
         m.strokeWidth = line
@@ -314,26 +320,43 @@ export default function Canvas() {
         draw()
         return
       }
-      if (st.tool === 'direct') {
+      if (st.tool === 'node') {
         const one = single(), v = one && toNodes(one)
         if (one && v) {
-          const near = (x: number, y: number) => p.getDistance(new paper.Point(x, y)) * view.zoom < 8
-          let nodes = v.nodes, index = -1, part: 0 | 2 | 4 = 0, changed = false
-          nodes.forEach((n, i) => { for (const k of [2, 4] as const) if ((n[k] || n[k + 1]) && near(n[0] + n[k], n[1] + n[k + 1])) { index = i; part = k } })
-          if (index < 0) index = nodes.findIndex((n) => near(n[0], n[1]))
-          if (index < 0) {
-            const added = insertAt(nodes, v.closed, p, 7 / view.zoom)
-            if (added) { nodes = added.nodes; index = added.index; changed = true }
+          const reach = e.pointerType === 'touch' ? 22 : 9, nodes = v.nodes, before = JSON.stringify(st.shapes)
+          const begin = (index: number, part: 0 | 2 | 4) => {
+            drag = { mode: 'node', id: one.id, index, part, orig: nodes, closed: v.closed, before, start: p, changed: false, keep: [...picked] }
+            draw()
           }
-          if (index >= 0) {
-            active = index
-            drag = { mode: 'node', id: one.id, index, part, orig: nodes, closed: v.closed, before: JSON.stringify(st.shapes), start: p, changed }
-            if (changed) st.live(st.shapes.map((s) => s.id === one.id ? { ...s, ...fitNodes(nodes, v.closed) } : s))
-            else draw()
+          // the closest anchor or handle wins, with a little preference for anchors
+          const found = nodes.flatMap((n, i) => ([[0, n[0], n[1]], [2, n[0] + n[2], n[1] + n[3]], [4, n[0] + n[4], n[1] + n[5]]] as [0 | 2 | 4, number, number][])
+            .filter(([part]) => !part || n[part] || n[part + 1])
+            .map(([part, x, y]) => ({ i, part, d: p.getDistance(new paper.Point(x, y)) * view.zoom - (part ? 0 : 3) })))
+            .filter((c) => c.d < reach).sort((x, y) => x.d - y.d)[0]
+          if (found) {
+            if (found.part) picked = new Set([found.i])
+            else if (e.ctrlKey || e.metaKey) { toggleKind(found.i); return }
+            else if (e.shiftKey) {
+              picked = new Set(picked)
+              if (picked.has(found.i)) { picked.delete(found.i); draw(); return }
+              picked.add(found.i)
+            } else if (!picked.has(found.i)) picked = new Set([found.i])
+            return begin(found.i, found.part)
+          }
+          // a curve: drag to bend it
+          const outline = pathOf(nodes, v.closed), where = outline.getNearestLocation(p)
+          const onCurve = where && where.point.getDistance(p) * view.zoom < reach - 2 ? { index: where.curve.index, time: where.time } : null
+          outline.remove()
+          if (onCurve) {
+            drag = { mode: 'segment', id: one.id, ...onCurve, orig: nodes, closed: v.closed, before, start: p, changed: false }
             return
           }
+          const other = hit(p, st.shapes)
+          if (other && other.id !== one.id) { st.select([other.id]); return }
+          drag = { mode: 'nodebox', id: one.id, nodes, start: p, end: p, base: e.shiftKey ? [...picked] : [], had: picked.size > 0, moved: false }
+          if (!e.shiftKey) { picked = new Set(); draw() }
+          return
         }
-        active = -1
         const s = hit(p, st.shapes)
         st.select(s ? [s.id] : [])
         return
@@ -401,22 +424,35 @@ export default function Canvas() {
       guides = []
       if (drag.mode === 'anchor') return
       if (drag.mode === 'node') {
-        const { id, index, part, orig, closed, start } = drag
+        const { id, index, part, orig, closed, start, keep } = drag
         if (!drag.changed && p.getDistance(start) * view.zoom < 3) return
         drag.changed = true
-        const nodes = orig.map((n) => [...n]), n = nodes[index]
+        let nodes = orig.map((n) => [...n])
         if (!part) {
           let d = p.subtract(start)
           if (e.shiftKey) d = constrain(d)
-          n[0] += d.x; n[1] += d.y
+          for (const i of keep.includes(index) ? keep : [index]) { nodes[i][0] += d.x; nodes[i][1] += d.y }
         } else {
-          let v = p.subtract(new paper.Point(n[0], n[1]))
+          let v = p.subtract(new paper.Point(nodes[index][0], nodes[index][1]))
           if (e.shiftKey) v = constrain(v)
-          const other = part === 2 ? 4 : 2, length = Math.hypot(n[other], n[other + 1])
-          n[part] = v.x; n[part + 1] = v.y
-          if (!e.altKey && length && v.length) { n[other] = -v.x / v.length * length; n[other + 1] = -v.y / v.length * length }
+          dragHandle(nodes[index], part, v, e.altKey)
         }
+        nodes = relax(nodes, closed)
         st.live(st.shapes.map((s) => s.id === id ? { ...s, ...fitNodes(nodes, closed) } : s))
+        return
+      }
+      if (drag.mode === 'segment') {
+        const { id, index, time, orig, closed, start } = drag
+        if (!drag.changed && p.getDistance(start) * view.zoom < 3) return
+        drag.changed = true
+        st.live(st.shapes.map((s) => s.id === id ? { ...s, ...fitNodes(bend(orig, closed, index, time, p.subtract(start)), closed) } : s))
+        return
+      }
+      if (drag.mode === 'nodebox') {
+        drag.end = p; drag.moved = true
+        const area = new paper.Rectangle(drag.start, p)
+        picked = new Set([...drag.base, ...drag.nodes.flatMap((n, i) => area.contains(new paper.Point(n[0], n[1])) ? [i] : [])])
+        draw()
         return
       }
       if (drag.mode === 'gizmo') {
@@ -469,7 +505,12 @@ export default function Canvas() {
       guides = []
       const st = useStore.getState()
       if (done?.mode === 'anchor') { if (done.closing) finishPen(true) }
-      else if (done?.mode === 'node') { if (done.changed) st.commit(done.before) }
+      else if (done?.mode === 'node' || done?.mode === 'segment') {
+        if (done.changed) st.commit(done.before)
+        else if (done.mode === 'segment') picked = new Set([done.index, (done.index + 1) % done.orig.length]) // a click on a curve picks both ends
+      } else if (done?.mode === 'nodebox') {
+        if (!done.moved && !done.had && !done.base.length) st.select([]) // second click on empty space leaves the shape
+      }
       else if (done?.mode === 'gizmo') st.commit(done.before)
       else if (done?.mode === 'move') {
         if (done.moved) st.commit(done.before)
@@ -493,7 +534,53 @@ export default function Canvas() {
       view.center = view.center.add(before.subtract(view.viewToProject(at)))
       draw()
     }
-    const zoomStep = (factor: number) => zoomAt(new paper.Point(view.viewSize.width / 2, view.viewSize.height / 2), factor)
+
+    // Glides: wheel notches and +/- ease toward a goal instead of jumping, one redraw per frame
+    let goal: { zoom: number; at: paper.Point } | null = null, zoomFrame = 0, zoomClock = 0
+    let panLeft = new paper.Point(0, 0), panFrame = 0, panClock = 0
+    let batch = { x: 0, y: 0, zoom: 1, at: new paper.Point(0, 0) }, batchFrame = 0
+    const stopMotion = () => {
+      goal = null; panLeft = new paper.Point(0, 0); batch = { x: 0, y: 0, zoom: 1, at: batch.at }
+      cancelAnimationFrame(zoomFrame); cancelAnimationFrame(panFrame); cancelAnimationFrame(batchFrame)
+      zoomFrame = panFrame = batchFrame = 0
+    }
+    const zoomTick = (now: number) => {
+      zoomFrame = 0
+      if (!goal) return
+      const dt = Math.min(48, now - zoomClock || 16), gap = Math.log(goal.zoom / view.zoom)
+      zoomClock = now
+      const done = Math.abs(gap) < 0.002
+      zoomAt(goal.at, Math.exp(done ? gap : gap * (1 - Math.exp(-dt / 85))))
+      if (done) goal = null
+      else zoomFrame = requestAnimationFrame(zoomTick)
+    }
+    const glideZoom = (at: paper.Point, factor: number) => {
+      goal = { zoom: Math.max(0.05, Math.min(16, (goal?.zoom ?? view.zoom) * factor)), at }
+      if (!zoomFrame) { zoomClock = performance.now(); zoomFrame = requestAnimationFrame(zoomTick) }
+    }
+    const panTick = (now: number) => {
+      panFrame = 0
+      const dt = Math.min(48, now - panClock || 16)
+      panClock = now
+      let step = panLeft.multiply(1 - Math.exp(-dt / 80))
+      if (panLeft.subtract(step).length < 0.4) step = panLeft
+      panLeft = panLeft.subtract(step)
+      pan(step.x, step.y)
+      if (panLeft.length) panFrame = requestAnimationFrame(panTick)
+    }
+    const glidePan = (dx: number, dy: number) => {
+      panLeft = panLeft.add(new paper.Point(dx, dy))
+      if (!panFrame) { panClock = performance.now(); panFrame = requestAnimationFrame(panTick) }
+    }
+    // trackpads already send smooth deltas: just fold a frame's worth into one redraw
+    const flush = () => {
+      batchFrame = 0
+      const { x, y, zoom, at } = batch
+      batch = { x: 0, y: 0, zoom: 1, at }
+      if (x || y) pan(x, y)
+      if (zoom !== 1) zoomAt(at, zoom)
+    }
+    const zoomStep = (factor: number) => glideZoom(new paper.Point(view.viewSize.width / 2, view.viewSize.height / 2), factor)
     const onZoom = (e: Event) => zoomStep((e as CustomEvent<number>).detail)
 
     // Two fingers pinch and pan. Whatever the first finger started is rolled back.
@@ -505,6 +592,7 @@ export default function Canvas() {
       return { mid: a.add(b).divide(2), gap: a.getDistance(b) }
     }
     const touchDown = (e: PointerEvent) => {
+      stopMotion()
       if (e.pointerType !== 'touch') return down(e)
       fingers.set(e.pointerId, local(e))
       canvas.setPointerCapture(e.pointerId)
@@ -537,10 +625,26 @@ export default function Canvas() {
     }
     const noGesture = (e: Event) => e.preventDefault()
 
+    // A notched mouse wheel and a trackpad both send wheel events: tell them apart
+    let lastKind = 'mouse', lastAt = 0
+    const isMouse = (e: WheelEvent) => {
+      const notch = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
+      let mouse = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40 && (Number.isInteger(e.deltaY) || (!!notch && Math.abs(notch) % 120 === 0)))
+      // the tail of a trackpad flick can look like big notches
+      if (mouse && lastKind === 'pad' && e.timeStamp - lastAt < 100) mouse = false
+      lastKind = mouse ? 'mouse' : 'pad'; lastAt = e.timeStamp
+      return mouse
+    }
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
-      if (!e.ctrlKey && !e.metaKey) return pan(-e.deltaX, -e.deltaY)
-      zoomAt(local(e), Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.005))
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.viewSize.height : 1
+      const dx = e.deltaX * unit, dy = e.deltaY * unit, at = local(e), mouse = isMouse(e)
+      if (e.ctrlKey || e.metaKey || (mouse && !e.shiftKey && useView.getState().wheel === 'zoom')) {
+        if (mouse) glideZoom(at, Math.exp(-Math.sign(dy) * 0.2 * Math.min(3, Math.max(1, Math.round(Math.abs(dy) / 100)))))
+        else { batch.zoom *= Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.005); batch.at = at; batchFrame ||= requestAnimationFrame(flush) }
+      } else if (mouse) {
+        e.shiftKey ? glidePan(-(dx || dy), 0) : glidePan(-dx, -dy) // Shift turns the wheel sideways
+      } else { batch.x -= dx; batch.y -= dy; batchFrame ||= requestAnimationFrame(flush) }
     }
 
     const typing = (e: Event) => (e.target as HTMLElement).matches('input, textarea') || !!(e.target as HTMLElement).closest('dialog')
@@ -558,17 +662,21 @@ export default function Canvas() {
           e.preventDefault(); pen.pop(); if (!pen.length) pen = null; draw(); return
         }
       }
-      if (st.tool === 'direct') {
-        if (e.key === 'Escape' || e.key === 'Enter') { active = -1; st.setTool('select'); return }
-        if (e.key === 'Delete' || e.key === 'Backspace') {
-          const one = single(), v = one && toNodes(one)
+      if (st.tool === 'node') {
+        const mod = e.ctrlKey || e.metaKey
+        if (e.key === 'Escape') { if (picked.size) { picked = new Set(); draw() } else st.setTool('select'); return }
+        if (e.key === 'Enter') { picked = new Set(); st.setTool('select'); return }
+        if (mod && key === 'a') { e.preventDefault(); nodeAction('select-all'); return }
+        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); nodeAction('delete'); return }
+        if (e.key === 'Insert') { e.preventDefault(); nodeAction('insert'); return }
+        const kind = e.shiftKey && !mod ? ({ c: 'corner', s: 'smooth', y: 'symmetric', a: 'auto' } as Record<string, string>)[key] : undefined
+        if (kind) { e.preventDefault(); nodeAction(kind); return }
+        const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
+        const one = single(), v = one && toNodes(one)
+        if (step && picked.size && one && v) {
           e.preventDefault()
-          // never removes the whole shape
-          if (one && v && active >= 0 && v.nodes.length > 2) {
-            const nodes = v.nodes.filter((_, i) => i !== active)
-            active = -1
-            st.edit((all) => all.map((s) => s.id === one.id ? { ...s, ...fitNodes(nodes, v.closed) } : s))
-          }
+          const n = e.shiftKey ? 10 : 1, nodes = relax(v.nodes.map((q, i) => picked.has(i) ? [q[0] + step[0] * n, q[1] + step[1] * n, ...q.slice(2)] : q), v.closed)
+          st.edit((all) => all.map((s) => s.id === one.id ? { ...s, ...fitNodes(nodes, v.closed) } : s), 'nodes' + one.id)
           return
         }
       }
@@ -612,7 +720,7 @@ export default function Canvas() {
         return
       }
       if (e.altKey) return
-      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', b: 'pencil', a: 'direct', t: 'text', f: 'frame', l: 'facet' } as const)[e.key.toLowerCase() as 'v']
+      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', b: 'pencil', n: 'node', a: 'node', t: 'text', f: 'frame', l: 'facet' } as const)[e.key.toLowerCase() as 'v']
       if (tool) st.setTool(tool)
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selected.length) {
         const gone = withKids(st.shapes, st.selected)
@@ -627,6 +735,7 @@ export default function Canvas() {
     const release = () => { space = false; canvas.style.cursor = cursorFor(useStore.getState().tool) }
 
     const fit = () => {
+      stopMotion()
       const [, w, h] = sizes[useBoard.getState().size]
       const { width, height } = view.viewSize
       const side = width > 900 ? 500 : 32
@@ -636,6 +745,7 @@ export default function Canvas() {
     let fitted = false
     const reveal = () => {
       if (window.innerWidth >= 768) return
+      stopMotion()
       const { shapes, selected } = useStore.getState()
       const picked = shapes.filter((s) => selected.includes(s.id)).map(boundsOf)
       const [, w, h] = sizes[useBoard.getState().size]
@@ -648,11 +758,58 @@ export default function Canvas() {
     window.addEventListener('canvas-reveal', reveal)
     const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.size !== old.size) fit(); draw() })
 
+    // Node actions come from the bar, the keyboard and double-clicks. Nothing picked means every node.
+    const change = (one: Shape, nodes: N[], closed: boolean, key = '') =>
+      useStore.getState().edit((all) => all.map((s) => s.id === one.id ? { ...s, ...fitNodes(nodes, closed) } : s), key)
+    const toggleKind = (i: number) => {
+      const one = single(), v = one && toNodes(one)
+      if (!one || !v) return
+      picked = new Set([i])
+      change(one, convert(v.nodes, v.closed, [i], kindOf(v.nodes[i]) === CORNER ? SMOOTH : CORNER), v.closed)
+    }
+    const nodeAction = (kind: string) => {
+      const one = single(), v = one && toNodes(one)
+      if (!one || !v) return
+      const len = v.nodes.length, chosen = picked.size ? [...picked].sort((a, b) => a - b) : v.nodes.map((_, i) => i)
+      if (kind === 'select-all') { picked = new Set(v.nodes.map((_, i) => i)); draw(); return }
+      if (kind === 'delete') {
+        if (!picked.size) return // never wipes the whole path
+        const left = v.nodes.filter((_, i) => !picked.has(i))
+        if (left.length < (v.closed ? 3 : 2)) return
+        picked = new Set()
+        return change(one, relax(left, v.closed), v.closed)
+      }
+      if (kind === 'insert') {
+        const starts = Array.from({ length: v.closed ? len : len - 1 }, (_, i) => i).filter((i) => !picked.size || (picked.has(i) && picked.has((i + 1) % len)))
+        if (!starts.length) return
+        const outline = pathOf(v.nodes, v.closed)
+        ;[...starts].reverse().forEach((i) => outline.curves[i].divideAtTime(0.5))
+        const order: (number | null)[] = v.nodes.flatMap((_, i) => (starts.includes(i) ? [i, null] : [i]))
+        const nodes = read(outline).map((n, k) => (order[k] !== null && v.nodes[order[k]!][6] !== undefined ? [...n, v.nodes[order[k]!][6]] : n))
+        outline.remove()
+        picked = new Set(order.flatMap((o, k) => o === null ? [k] : []))
+        return change(one, nodes, v.closed)
+      }
+      const to = ({ corner: CORNER, smooth: SMOOTH, symmetric: SYMMETRIC, auto: AUTO } as Record<string, number>)[kind]
+      if (to !== undefined) change(one, convert(v.nodes, v.closed, chosen, to), v.closed)
+    }
+    const onNode = (e: Event) => nodeAction((e as CustomEvent<string>).detail)
+    window.addEventListener('node-action', onNode)
+
     const dblclick = (e: MouseEvent) => {
-      const st = useStore.getState()
+      const st = useStore.getState(), p = view.viewToProject(local(e))
+      if (st.tool === 'node') {
+        const one = single(), v = one && toNodes(one)
+        if (!one || !v) return
+        const i = v.nodes.findIndex((n) => p.getDistance(new paper.Point(n[0], n[1])) * view.zoom < 9)
+        if (i >= 0) return toggleKind(i) // double-click a node: corner <-> smooth
+        const added = insertAt(v.nodes, v.closed, p, 7 / view.zoom) // double-click a curve: new node
+        if (added) { picked = new Set([added.index]); change(one, added.nodes, v.closed) }
+        return
+      }
       if (st.tool !== 'select') return
-      const s = hit(view.viewToProject(local(e)), st.shapes)
-      if (s && toNodes(s)) { active = -1; st.select([s.id]); st.setTool('direct') }
+      const s = hit(p, st.shapes)
+      if (s && toNodes(s)) { picked = new Set(); st.select([s.id]); st.setTool('node') }
     }
     canvas.addEventListener('dblclick', dblclick)
     canvas.addEventListener('gesturestart', noGesture)
@@ -705,6 +862,8 @@ export default function Canvas() {
       canvas.removeEventListener('dblclick', dblclick)
       canvas.removeEventListener('gesturestart', noGesture)
       window.removeEventListener('canvas-zoom', onZoom)
+      window.removeEventListener('node-action', onNode)
+      stopMotion()
       window.removeEventListener('canvas-reveal', reveal)
       canvas.removeEventListener('dragover', dragover)
       canvas.removeEventListener('drop', drop)

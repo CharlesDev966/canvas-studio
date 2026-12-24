@@ -1,20 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Canvas from './Canvas'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
 import FxPanel from './FxPanel'
 import ExportModal from './ExportModal'
-import Icon from './icons'
+import Icon, { type IconName } from './icons'
+import { toNodes } from './pen'
 import { ObjectTools, Arrange, Library } from './extras'
 import { useLibrary } from './library'
-import { useBoard, sizes } from './board'
+import { useBoard, useView, sizes } from './board'
 
 // bottom sheet on phones, floating side panel from 768px up
 const sheet = 'fixed inset-x-0 bottom-0 z-30 overflow-auto rounded-t-3xl border border-line bg-panel shadow-xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(4rem+env(safe-area-inset-top))] md:bottom-24 md:max-h-none md:rounded-3xl md:pb-4'
 const isWide = () => window.matchMedia('(min-width: 768px)').matches
 
-function Tap({ icon, label, ...rest }: { icon: Parameters<typeof Icon>[0]['name']; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
+function Tap({ icon, label, ...rest }: { icon: IconName; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
   const { on, ...props } = rest
   return (
     <button {...props} aria-label={label} title={label} aria-pressed={on}
@@ -27,7 +28,7 @@ function Tap({ icon, label, ...rest }: { icon: Parameters<typeof Icon>[0]['name'
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
-  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['direct', 'Direct selection', 'A'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
+  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['node', 'Node tool', 'N'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
 ]
 
 function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit: (n: number) => void }) {
@@ -247,6 +248,35 @@ function Properties() {
   )
 }
 
+const nodeActions: [string, string, string][] = [
+  ['corner', 'Corner', 'Sharp point, no handles (Shift+C)'], ['smooth', 'Smooth', 'Round the point into a curve (Shift+S)'],
+  ['symmetric', 'Symmetric', 'Both handles equal and opposite (Shift+Y)'], ['auto', 'Auto', 'Curve follows its neighbours by itself (Shift+A)'],
+  ['insert', 'Add node', 'Add a node between picked nodes (Insert)'], ['delete', 'Delete', 'Delete picked nodes (Delete)']
+]
+
+// Shown while the node tool has an editable shape. Nothing picked means the buttons act on every node.
+function NodeBar() {
+  const { tool, shapes, selected } = useStore()
+  const one = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
+  if (tool !== 'node' || !one || !toNodes(one)) return null
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-10 flex justify-center">
+      <div role="toolbar" aria-label="Node actions" className="pointer-events-auto flex max-w-[94vw] flex-col items-center gap-1 rounded-3xl border border-line bg-panel px-2 py-2 shadow-xl shadow-black/10">
+        <div className="flex max-w-full gap-1 overflow-x-auto">
+          {nodeActions.map(([id, label, tip], i) => (
+            <span key={id} className="flex shrink-0 items-center gap-1">
+              {i === 4 && <span aria-hidden className="mx-1 h-5 w-px bg-line" />}
+              <button title={tip} onClick={() => window.dispatchEvent(new CustomEvent('node-action', { detail: id }))}
+                className="whitespace-nowrap rounded-2xl px-3 py-2 hover:bg-bg">{label}</button>
+            </span>
+          ))}
+        </div>
+        <p className="hidden px-2 text-xs text-muted md:block">Drag a curve to bend it · double-click a curve to add a node · double-click a node to switch corner and smooth</p>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const { tool, setTool, shapes, selected, select, edit, snap, toggleSnap, undo, redo, past, future } = useStore()
   const { size, grid } = useBoard()
@@ -256,6 +286,7 @@ export default function App() {
     return next
   })
   const [open, setOpen] = useState(isWide)
+  const { bar, wheel } = useView()
   const picked = selected.join()
   // move the selection one step, or delete one layer
   const shift = (ids: string[], step: 1 | -1) => edit((all) => {
@@ -288,18 +319,27 @@ export default function App() {
   return (
     <main className="relative h-full">
       <Canvas />
-      <header className="absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex items-center justify-between gap-2 overflow-x-auto rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10">
-        <Tap icon="layers" label="Layers" on={open} onClick={toggleLayers} />
-        <Tap icon="undo" label="Undo" disabled={!past.length} onClick={undo} />
-        <Tap icon="redo" label="Redo" disabled={!future.length} onClick={redo} />
-        <Tap icon="snap" label="Snap to grid" on={snap} onClick={toggleSnap} />
-        <Tap icon="grid" label="Show grid" on={grid} onClick={() => useBoard.setState({ grid: !grid })} />
-        <select aria-label="Canvas size" className="h-9 min-w-0 flex-1 truncate whitespace-nowrap rounded-2xl bg-bg px-2 md:max-w-xs" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
-          {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
-        </select>
-        <Tap icon={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme} />
-        <Tap icon="props" label="Properties" on={props} onClick={toggleProps} />
-      </header>
+      <div className="pointer-events-none absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex flex-col items-center md:inset-x-0">
+        <header className={`pointer-events-auto flex items-center gap-2 rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10 ${bar ? 'w-full justify-between overflow-x-auto md:w-auto md:max-w-[94vw]' : ''}`}>
+          <Tap icon="layers" label="Layers" on={open} onClick={toggleLayers} />
+          {bar && <>
+            <Tap icon="undo" label="Undo" disabled={!past.length} onClick={undo} />
+            <Tap icon="redo" label="Redo" disabled={!future.length} onClick={redo} />
+            <Tap icon="snap" label="Snap to grid" on={snap} onClick={toggleSnap} />
+            <Tap icon="grid" label="Show grid" on={grid} onClick={() => useBoard.setState({ grid: !grid })} />
+            <select aria-label="Canvas size" className="h-9 min-w-0 flex-1 truncate whitespace-nowrap rounded-2xl bg-bg px-2 md:w-52 md:flex-none" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
+              {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
+            </select>
+            <Tap icon={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme} />
+          </>}
+          <Tap icon="props" label="Properties" on={props} onClick={toggleProps} />
+        </header>
+        <button aria-label={bar ? 'Collapse top bar' : 'Expand top bar'} aria-expanded={bar} title={bar ? 'Collapse top bar' : 'Expand top bar'}
+          onClick={() => useView.setState({ bar: !bar })}
+          className="pointer-events-auto -mt-px grid h-5 w-12 place-items-center rounded-b-2xl border border-t-0 border-line bg-panel text-muted shadow-lg shadow-black/10 hover:text-fg">
+          <span className={bar ? 'rotate-180' : ''}><Icon name="chevron" size={14} /></span>
+        </button>
+      </div>
       {open && <div aria-hidden className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => { setOpen(false); setProps(false) }} />}
       {open && (
         <nav className={`${sheet} max-h-[55vh] p-2 md:left-3 md:right-auto md:w-60`}>
@@ -314,9 +354,9 @@ export default function App() {
                 {s.name}
               </button>
               {([['▲', 'Move up', () => shift([s.id], 1)], ['▼', 'Move down', () => shift([s.id], -1)],
-                [s.locked ? '🔒' : '🔓', s.locked ? 'Unlock' : 'Lock', () => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, locked: !i.locked } : i))); select(selected.filter((i) => i !== s.id)) }],
-                ['✕', 'Delete', () => { edit((all) => all.filter((i) => i.id !== s.id)); select(selected.filter((i) => i !== s.id)) }]] as const).map(([icon, label, run]) => (
-                <button key={label} className="px-1 py-2 text-xs" aria-label={`${label} ${s.name}`} title={label} onClick={run}>{icon}</button>
+                [<span className={s.locked ? '' : 'opacity-60'}><Icon name={s.locked ? 'lock' : 'unlock'} size={14} /></span>, s.locked ? 'Unlock' : 'Lock', () => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, locked: !i.locked } : i))); select(selected.filter((i) => i !== s.id)) }],
+                ['✕', 'Delete', () => { edit((all) => all.filter((i) => i.id !== s.id)); select(selected.filter((i) => i !== s.id)) }]] as [ReactNode, string, () => void][]).map(([icon, label, run]) => (
+                <button key={label} className="grid place-items-center px-1 py-2 text-xs" aria-label={`${label} ${s.name}`} title={label} onClick={run}>{icon}</button>
               ))}
               <button className="px-2 py-2 text-xs" aria-label={`${s.hidden ? 'Show' : 'Hide'} ${s.name}`}
                 onClick={() => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, hidden: !i.hidden } : i))); select(selected.filter((i) => i !== s.id)) }}>
@@ -333,7 +373,11 @@ export default function App() {
           <button key={label} aria-label={label} title={label} className="h-10 w-10 rounded-2xl text-xl hover:bg-bg"
             onClick={() => window.dispatchEvent(new CustomEvent('canvas-zoom', { detail: factor }))}>{sign}</button>
         ))}
+        <button aria-label="Mouse wheel" aria-pressed={wheel === 'zoom'} title={wheel === 'zoom' ? 'Mouse wheel zooms. Click to make it scroll.' : 'Mouse wheel scrolls. Click to make it zoom.'}
+          className={`grid h-10 w-10 place-items-center rounded-2xl ${wheel === 'zoom' ? 'bg-accent text-white' : 'hover:bg-bg'}`}
+          onClick={() => useView.setState({ wheel: wheel === 'zoom' ? 'scroll' : 'zoom' })}><Icon name="mouse" /></button>
       </div>
+      <NodeBar />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex max-w-[94vw] flex-nowrap gap-1 overflow-x-auto rounded-3xl border border-line bg-panel px-2 py-2 shadow-xl shadow-black/10">
           {tools.map(([id, label, key]) => (

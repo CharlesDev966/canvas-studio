@@ -33,8 +33,8 @@ export function ObjectTools({ s }: { s: Shape }) {
   }
   return (
     <section className="space-y-2">
-      {nodes && tool !== 'direct' && <button className={btn} onClick={() => setTool('direct')}>Edit nodes</button>}
-      {nodes && tool === 'direct' && <button className={btn} disabled={s.type === 'pen' && !!s.nodes} onClick={() => change(s.id, fit(nodes.nodes, nodes.closed))}>Convert to path</button>}
+      {nodes && tool !== 'node' && <button className={btn} onClick={() => setTool('node')}>Edit nodes</button>}
+      {nodes && tool === 'node' && <button className={btn} disabled={s.type === 'pen' && !!s.nodes} onClick={() => change(s.id, fit(nodes.nodes, nodes.closed))}>Convert to path</button>}
       {s.type === 'rectangle' && <button className={btn} onClick={background}>Set as page background</button>}
       {s.type === 'image' && <>
         <h3 className="font-semibold">Background</h3>

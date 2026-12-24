@@ -3,6 +3,7 @@ import paper from 'paper'
 import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
 import { makeItem, boundsOf, isoMatrix } from './geometry'
+import { applyFx, useFx } from './fx'
 
 let count = 0
 const names = { rectangle: 'Rectangle', ellipse: 'Ellipse', pen: 'Path', text: 'Text', facet: 'Low-poly', path: 'Path' }
@@ -31,6 +32,7 @@ function hit(p: paper.Point, shapes: Shape[]) {
 export default function Canvas() {
   const host = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLCanvasElement>(null)
+  const print = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     const el = host.current!, canvas = ref.current!
@@ -83,11 +85,35 @@ export default function Canvas() {
       } catch { alert('Could not triangulate that polygon. Try spacing the points further apart.'); draw() }
     }
 
+    // Post-processing: artwork pixels go offscreen, get filtered, and are shown under the Paper canvas.
+    const post = print.current!
+    const source = document.createElement('canvas')
+    const sourceCtx = source.getContext('2d', { willReadFrequently: true })!
+    let frame = 0
+    const filter = () => {
+      frame = 0
+      const fx = useFx.getState()
+      if (fx.mode === 'off' || !source.width || !source.height) return
+      const dpr = source.width / view.viewSize.width, o = view.projectToView(new paper.Point(0, 0))
+      post.width = source.width; post.height = source.height
+      const pixels = sourceCtx.getImageData(0, 0, source.width, source.height)
+      post.getContext('2d')!.putImageData(applyFx(pixels, fx, view.zoom * dpr, o.x * dpr, o.y * dpr), 0, 0)
+    }
+
     const draw = () => {
       if (useStore.getState().tool !== 'facet') poly = []
       const { shapes, selected } = useStore.getState()
       paper.project.activeLayer.removeChildren()
-      shapes.filter((s) => !s.hidden).forEach(makeItem)
+      const art = shapes.filter((s) => !s.hidden).map(makeItem)
+      const printing = useFx.getState().mode !== 'off'
+      post.style.display = printing ? '' : 'none'
+      if (printing) {
+        view.update() // render artwork alone, before selection handles and guides exist
+        source.width = canvas.width; source.height = canvas.height
+        if (source.width && source.height) sourceCtx.drawImage(canvas, 0, 0)
+        art.forEach((item) => { item.visible = false })
+        frame ||= requestAnimationFrame(filter)
+      }
       const accent = new paper.Color('#3e91ff')
       const line = 1.5 / view.zoom
       const chosen = shapes.filter((s) => selected.includes(s.id) && !s.hidden)
@@ -260,7 +286,7 @@ export default function Canvas() {
       draw()
     }
 
-    const typing = (e: Event) => (e.target as HTMLElement).matches('input, textarea')
+    const typing = (e: Event) => (e.target as HTMLElement).matches('input, textarea') || !!(e.target as HTMLElement).closest('dialog')
     const keydown = (e: KeyboardEvent) => {
       if (typing(e)) return
       const st = useStore.getState()
@@ -294,6 +320,7 @@ export default function Canvas() {
     })
     resize.observe(el)
     const unsubscribe = useStore.subscribe(draw)
+    const unsubscribeFx = useFx.subscribe(draw)
     canvas.addEventListener('pointerdown', down)
     canvas.addEventListener('pointermove', move)
     canvas.addEventListener('pointerup', up)
@@ -303,7 +330,7 @@ export default function Canvas() {
     window.addEventListener('keyup', keyup)
     window.addEventListener('blur', release)
     return () => {
-      resize.disconnect(); unsubscribe()
+      resize.disconnect(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerup', up)
@@ -318,6 +345,7 @@ export default function Canvas() {
 
   return (
     <div ref={host} className="absolute inset-0 bg-bg" style={{ backgroundImage: 'radial-gradient(var(--dot) 1px, transparent 1px)' }}>
+      <canvas ref={print} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas ref={ref} className="absolute inset-0 touch-none" />
     </div>
   )

@@ -2,7 +2,9 @@ import { useState } from 'react'
 import Canvas from './Canvas'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
-import { applyBoolean, booleanOps, exportSVG } from './geometry'
+import { applyBoolean, booleanOps } from './geometry'
+import FxPanel from './FxPanel'
+import ExportModal from './ExportModal'
 
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
@@ -100,6 +102,7 @@ function FacetSection({ s }: { s: Shape }) {
 
 function Properties() {
   const { shapes, selected, edit } = useStore()
+  const [exporting, setExporting] = useState(false)
   const s = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
   const operands = shapes.filter((i) => selected.includes(i.id) && !i.hidden && i.type !== 'text').length
   const set = (patch: Partial<Shape>) => s && edit((all) => all.map((i) => (i.id === s.id ? { ...i, ...patch } : i)), s.id + Object.keys(patch))
@@ -133,9 +136,11 @@ function Properties() {
           <button key={op} disabled={operands < 2} onClick={() => applyBoolean(op)} className="rounded-xl bg-bg px-2 py-2 disabled:opacity-40">{op}</button>
         ))}
       </div>
-      <button disabled={!shapes.some((i) => !i.hidden)} onClick={exportSVG} className="mt-4 w-full rounded-xl bg-accent px-3 py-2 text-white disabled:opacity-40">
-        Export {selected.length ? 'selection' : 'all'} as SVG
+      <button disabled={!shapes.some((i) => !i.hidden)} onClick={() => setExporting(true)} className="mt-4 w-full rounded-xl bg-accent px-3 py-2 text-white disabled:opacity-40">
+        Export {selected.length ? 'selection' : 'all'}…
       </button>
+      {exporting && <ExportModal onClose={() => setExporting(false)} />}
+      <FxPanel />
     </aside>
   )
 }

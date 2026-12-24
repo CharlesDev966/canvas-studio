@@ -93,11 +93,17 @@ export function applyBoolean(op: keyof typeof booleanOps) {
   select([result.id])
 }
 
-// Exports the selection, or every visible layer when nothing is selected.
-export function exportSVG() {
+export function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  Object.assign(document.createElement('a'), { href: url, download: name }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// The selection, or every visible layer when nothing is selected.
+export function artworkSVG() {
   const { shapes, selected } = useStore.getState()
   const list = shapes.filter((s) => !s.hidden && (!selected.length || selected.includes(s.id)))
-  if (!list.length) return
+  if (!list.length) return null
   const group = new paper.Group(list.map(makeItem))
   const b = group.strokeBounds
   const node = group.exportSVG({ precision: 2 }) as SVGElement
@@ -106,7 +112,5 @@ export function exportSVG() {
     ['style', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset'].forEach((a) => n.removeAttribute(a)))
   const n = (v: number) => Math.round(v * 100) / 100
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${new XMLSerializer().serializeToString(node)}</svg>`
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-  Object.assign(document.createElement('a'), { href: url, download: 'canvas.svg' }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return { svg, x: b.x, y: b.y, width: b.width, height: b.height }
 }

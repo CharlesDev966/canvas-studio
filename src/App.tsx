@@ -321,6 +321,7 @@ export default function App() {
       <Canvas />
       <div className="pointer-events-none absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex flex-col items-center md:inset-x-0">
         <header className={`pointer-events-auto flex items-center gap-2 rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10 ${bar ? 'w-full justify-between overflow-x-auto md:w-auto md:max-w-[94vw]' : ''}`}>
+          <img src="/icon-192.png" alt="Cloudie" className="hidden h-8 w-8 shrink-0 rounded-xl md:block" />
           <Tap icon="layers" label="Layers" on={open} onClick={toggleLayers} />
           {bar && <>
             <Tap icon="undo" label="Undo" disabled={!past.length} onClick={undo} />

@@ -1,4 +1,4 @@
-# Canvas Studio
+# Cloudie
 
     npm install
     npm run dev

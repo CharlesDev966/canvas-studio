@@ -6,7 +6,7 @@ const offline = (): Plugin => ({
   name: 'offline',
   generateBundle(_, bundle) {
     const files = [...new Set(['/', '/index.html', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png', ...Object.keys(bundle).map((f) => '/' + f)])]
-    const version = `studio-${Date.now()}`
+    const version = `cloudie-${Date.now()}`
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const V = '${version}', FILES = ${JSON.stringify(files)}
 self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())))

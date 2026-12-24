@@ -4,3 +4,4 @@ declare module '@kninnug/constrainautor' {
     constrainAll(edges: [number, number][]): this
   }
 }
+declare module 'gifenc'

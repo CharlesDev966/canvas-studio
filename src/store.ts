@@ -17,6 +17,13 @@ export interface Shape {
   radius?: number
   gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
   lineHeight?: number
+  locked?: boolean
+  blur?: number
+  shadow?: number
+  opacity?: number
+  blend?: string
+  tiltX?: number
+  tiltY?: number
   nodes?: number[][] // bezier anchors, relative to the box
   closed?: boolean
   cap?: 'butt' | 'round' | 'square'

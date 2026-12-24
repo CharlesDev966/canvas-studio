@@ -6,6 +6,7 @@ import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids } from 
 import { N, pathOf, fit as fitNodes, toNodes, insertAt, constrain, overlay } from './pen'
 import { applyFx, useFx } from './fx'
 import { useBoard, sizes } from './board'
+import { paths } from './icons'
 
 let count = 0
 let clipboard: Shape[] = []
@@ -25,7 +26,7 @@ function hit(p: paper.Point, shapes: Shape[]) {
   const own = owners(shapes), back = [...shapes].reverse()
   return [...back.filter((s) => s.type !== 'frame'), ...back.filter((s) => s.type === 'frame')].find((s) => {
     const f = own.get(s.id)
-    if (s.hidden || (f && !new paper.Rectangle(f.x, f.y, f.width, f.height).contains(p))) return false
+    if (s.hidden || s.locked || (f && !new paper.Rectangle(f.x, f.y, f.width, f.height).contains(p))) return false
     if (s.iso || s.extrude) return boundsOf(s).contains(p)
     const c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
     const q = p.rotate(-s.rotation, c)
@@ -88,6 +89,16 @@ function copies(list: Shape[], offset: number): Shape[] {
 const withGroups = (all: Shape[], ids: string[]) => {
   const groups = new Set(all.filter((s) => s.group && ids.includes(s.id)).map((s) => s.group))
   return all.filter((s) => ids.includes(s.id) || (!s.hidden && groups.has(s.group))).map((s) => s.id)
+}
+
+function cursorFor(tool: keyof typeof paths) {
+  if (tool === 'select') return 'default'
+  const d = paths[tool]
+  const art = tool === 'pen'
+    ? `<path transform='translate(1 1)' d='${d}' fill='black' stroke='white' stroke-width='.8' fill-rule='evenodd'/>`
+    : `<path d='M6 0v12M0 6h12' stroke='black'/><g transform='translate(10 10) scale(.85)' fill='none'><path d='${d}' stroke='white' stroke-width='4'/><path d='${d}' stroke='black' stroke-width='1.8'/></g>`
+  const spot = tool === 'pen' ? '2 23' : '6 6'
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>${art}</svg>`)}") ${spot}, crosshair`
 }
 
 export default function Canvas() {
@@ -202,6 +213,7 @@ export default function Canvas() {
       const accent = new paper.Color('#3e91ff')
       const line = 1.5 / view.zoom
       const tool = useStore.getState().tool
+      if (!space) canvas.style.cursor = cursorFor(tool)
       if (tool !== 'pen' && pen) { const nodes = pen; pen = null; queueMicrotask(() => commitPen(nodes, false)) }
       const editing = tool === 'direct' && selected.length === 1 ? shapes.find((s) => s.id === selected[0] && !s.hidden) : undefined
       const vector = editing && toNodes(editing)
@@ -328,7 +340,7 @@ export default function Canvas() {
       }
       if (st.tool === 'select') {
         const one = st.selected.length === 1 ? st.shapes.find((i) => i.id === st.selected[0] && !i.hidden) : undefined
-        const h = one && handles(one).find((i) => i.point.getDistance(p) * view.zoom < 9)
+        const h = one && handles(one).find((i) => i.point.getDistance(p) * view.zoom < (e.pointerType === 'touch' ? 22 : 9))
         if (one && h) { drag = { mode: 'gizmo', kind: h.kind, orig: one, before: JSON.stringify(st.shapes), start: p }; return }
         const s = hit(p, st.shapes)
         if (!s) {
@@ -408,14 +420,14 @@ export default function Canvas() {
         return
       }
       if (drag.mode === 'gizmo') {
-        const { orig, kind, start } = drag, patch = reshape(orig, kind, start, p, e.shiftKey)
+        const { orig, kind, start } = drag, patch = reshape(orig, kind, start, p, e.shiftKey || (orig.type === 'image' && typeof kind === 'number'))
         st.live(st.shapes.map((s) => s.id === orig.id ? { ...s, ...patch } : s))
         return
       }
       if (drag.mode === 'marquee') {
         drag.end = p
         const area = new paper.Rectangle(drag.start, p), base = drag.base
-        st.select(withGroups(st.shapes, st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && (s.type === 'frame' ? area.contains(boundsOf(s)) : area.intersects(boundsOf(s))))).map((s) => s.id)))
+        st.select(withGroups(st.shapes, st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && !s.locked && (s.type === 'frame' ? area.contains(boundsOf(s)) : area.intersects(boundsOf(s))))).map((s) => s.id)))
         return
       }
       if (drag.mode === 'move') {
@@ -596,7 +608,7 @@ export default function Canvas() {
           if (e.shiftKey || st.selected.length > 1) st.edit((all) => all.map((s) => st.selected.includes(s.id) ? { ...s, group } : s))
         }
         if (key === 'z' || key === 'y') { e.preventDefault(); key === 'y' || e.shiftKey ? st.redo() : st.undo() }
-        if (key === 'a') { e.preventDefault(); st.select(st.shapes.filter((i) => !i.hidden).map((i) => i.id)) }
+        if (key === 'a') { e.preventDefault(); st.select(st.shapes.filter((i) => !i.hidden && !i.locked).map((i) => i.id)) }
         return
       }
       if (e.altKey) return
@@ -610,9 +622,9 @@ export default function Canvas() {
     }
     const keyup = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || typing(e)) return
-      e.preventDefault(); space = false; canvas.style.cursor = ''
+      e.preventDefault(); space = false; canvas.style.cursor = cursorFor(useStore.getState().tool)
     }
-    const release = () => { space = false; canvas.style.cursor = '' }
+    const release = () => { space = false; canvas.style.cursor = cursorFor(useStore.getState().tool) }
 
     const fit = () => {
       const [, w, h] = sizes[useBoard.getState().size]
@@ -622,6 +634,18 @@ export default function Canvas() {
       view.center = new paper.Point(w / 2, h / 2)
     }
     let fitted = false
+    const reveal = () => {
+      if (window.innerWidth >= 768) return
+      const { shapes, selected } = useStore.getState()
+      const picked = shapes.filter((s) => selected.includes(s.id)).map(boundsOf)
+      const [, w, h] = sizes[useBoard.getState().size]
+      const area = picked.length ? picked.reduce((a, b) => a.unite(b)) : new paper.Rectangle(0, 0, w, h)
+      const { width, height } = view.viewSize, top = 90, bottom = height * 0.6
+      view.zoom = Math.max(0.05, Math.min(2, (width - 48) / Math.max(area.width, 1), (bottom - top - 24) / Math.max(area.height, 1)))
+      view.center = area.center.add(new paper.Point(0, (height / 2 - (top + bottom) / 2) / view.zoom))
+      draw()
+    }
+    window.addEventListener('canvas-reveal', reveal)
     const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.size !== old.size) fit(); draw() })
 
     const dblclick = (e: MouseEvent) => {
@@ -681,6 +705,7 @@ export default function Canvas() {
       canvas.removeEventListener('dblclick', dblclick)
       canvas.removeEventListener('gesturestart', noGesture)
       window.removeEventListener('canvas-zoom', onZoom)
+      window.removeEventListener('canvas-reveal', reveal)
       canvas.removeEventListener('dragover', dragover)
       canvas.removeEventListener('drop', drop)
       canvas.removeEventListener('pointerdown', touchDown)

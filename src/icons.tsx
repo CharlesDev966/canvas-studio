@@ -1,4 +1,4 @@
-const paths = {
+export const paths = {
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6',
   redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 00-6 6',
   snap: 'M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4zM6 8h4M14 8h4',
@@ -13,13 +13,13 @@ const paths = {
   select: 'M5 3l14 7-6 2-3 6z',
   rectangle: 'M4 5h16v14H4z',
   ellipse: 'M12 4a8 8 0 100 16 8 8 0 000-16z',
-  pen: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
+  pen: 'M18 1l5 5-4 4-5-5zM12.5 5.5l6 6-3 7L1.6 23l8.2-8.2a2 2 0 10-.6-.6L1 22.400L5.500 8.500zM11 12a1 1 0 100 2 1 1 0 000-2z',
   text: 'M5 7V5h14v2M12 5v14M9 19h6',
   facet: 'M12 3l9 16H3zM12 3v10l-9 6M12 13l9 6'
 }
 export default function Icon({ name }: { name: keyof typeof paths }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill={name === 'pen' ? 'currentColor' : 'none'} fillRule="evenodd" stroke={name === 'pen' ? 'none' : 'currentColor'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={paths[name]} />
     </svg>
   )

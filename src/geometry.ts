@@ -14,7 +14,90 @@ export const isoMatrix = (plane: Plane, c: paper.Point) =>
 const shade = (c: paper.Color, f: number) => new paper.Color(c.red * f, c.green * f, c.blue * f, c.alpha)
 
 // The front face plus darker copies stacked behind it
+function projector(s: Shape) {
+  const a = (s.tiltX ?? 0) * Math.PI / 180, b = (s.tiltY ?? 0) * Math.PI / 180
+  const c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2), eye = 2 * Math.max(s.width, s.height, 1)
+  return (p: paper.Point) => {
+    const d = p.subtract(c), z = d.x * Math.sin(b)
+    const k = eye / Math.max(eye * 0.2, eye + d.y * Math.sin(a) + z * Math.cos(a))
+    return c.add(new paper.Point(d.x * Math.cos(b) * k, (d.y * Math.cos(a) - z * Math.sin(a)) * k))
+  }
+}
+
+const onlyPaths = (i: paper.Item): boolean => i instanceof paper.Path || (!!i.children && i.children.every(onlyPaths))
+
+// Text and images can't be bent point by point, so warp their pixels as a mesh of triangles
+function warp(item: paper.Item, s: Shape): paper.Item {
+  const flat = item.rasterize({ resolution: 144, insert: false }), src = flat.canvas, box = flat.bounds, project = projector(s)
+  const N = 12, grid = Array.from({ length: N + 1 }, (_, j) => Array.from({ length: N + 1 }, (_, i) => ({
+    from: new paper.Point(src.width * i / N, src.height * j / N),
+    to: project(box.topLeft.add(new paper.Point(box.width * i / N, box.height * j / N)))
+  })))
+  const all = grid.flat(), xs = all.map((v) => v.to.x), ys = all.map((v) => v.to.y)
+  const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y
+  const out = document.createElement('canvas')
+  out.width = Math.max(1, Math.ceil(w * 2)); out.height = Math.max(1, Math.ceil(h * 2))
+  const ctx = out.getContext('2d')!
+  const triangle = (v: typeof all) => {
+    const to = v.map((q) => new paper.Point((q.to.x - x) * 2, (q.to.y - y) * 2)), f = v.map((q) => q.from)
+    const mid = to[0].add(to[1]).add(to[2]).divide(3)
+    ctx.save(); ctx.beginPath()
+    to.forEach((p) => { const e = p.add(p.subtract(mid).normalize(0.7)); ctx.lineTo(e.x, e.y) })
+    ctx.clip()
+    const source = new paper.Matrix(f[1].x - f[0].x, f[1].y - f[0].y, f[2].x - f[0].x, f[2].y - f[0].y, f[0].x, f[0].y)
+    const target = new paper.Matrix(to[1].x - to[0].x, to[1].y - to[0].y, to[2].x - to[0].x, to[2].y - to[0].y, to[0].x, to[0].y)
+    const m = target.append(source.inverted())
+    ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty)
+    ctx.drawImage(src, 0, 0); ctx.restore()
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = grid[j][i], b = grid[j][i + 1], c = grid[j + 1][i], d = grid[j + 1][i + 1]
+    triangle([a, b, c]); triangle([b, d, c])
+  }
+  const result = new paper.Raster(out)
+  result.bounds = new paper.Rectangle(x, y, w, h)
+  item.remove()
+  return result
+}
+
+// Perspective rotation of vectors: flatten curves, then project each point
+function tilt(item: paper.Item, s: Shape) {
+  if (item.children) return item.children.forEach((c) => tilt(c, s))
+  if (!(item instanceof paper.Path)) return
+  item.flatten(0.5)
+  const project = projector(s)
+  item.segments.forEach((seg) => { seg.point = project(seg.point) })
+}
+
 export function makeItem(s: Shape): paper.Item {
+  let item = solid(s)
+  if (s.tiltX || s.tiltY) {
+    if (onlyPaths(item)) tilt(item, s)
+    else item = warp(item, s)
+  }
+  if (s.shadow) {
+    item.shadowColor = new paper.Color(0, 0, 0, 0.35)
+    item.shadowBlur = s.shadow
+    item.shadowOffset = new paper.Point(0, s.shadow / 3)
+  }
+  if (s.blur) {
+    const sharp = item.rasterize({ resolution: 144, insert: false }), pad = s.blur * 6
+    const out = document.createElement('canvas')
+    out.width = sharp.canvas.width + pad * 2; out.height = sharp.canvas.height + pad * 2
+    const ctx = out.getContext('2d')!
+    ctx.filter = `blur(${s.blur * 2}px)`
+    ctx.drawImage(sharp.canvas, pad, pad)
+    const soft = new paper.Raster(out)
+    soft.bounds = sharp.bounds.expand(pad)
+    item.remove()
+    item = soft
+  }
+  item.opacity = (s.opacity ?? 100) / 100
+  item.blendMode = s.blend ?? 'normal'
+  return item
+}
+
+function solid(s: Shape): paper.Item {
   const face = makeFace(s), e = s.extrude
   if (!e || e.depth <= 0 || e.count < 1) return face
   const slices: paper.Item[] = []
@@ -134,7 +217,7 @@ export function makeFace(s: Shape): paper.Item {
 }
 
 export function boundsOf(s: Shape) {
-  const item = makeItem(s), b = item.bounds.clone()
+  const item = solid(s), b = item.bounds.clone()
   item.remove()
   return b
 }

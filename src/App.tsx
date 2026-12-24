@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Canvas from './Canvas'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
@@ -6,10 +6,12 @@ import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
 import FxPanel from './FxPanel'
 import ExportModal from './ExportModal'
 import Icon from './icons'
+import { ObjectTools, Arrange, Library } from './extras'
+import { useLibrary } from './library'
 import { useBoard, sizes } from './board'
 
 // bottom sheet on phones, floating side panel from 768px up
-const sheet = 'fixed inset-x-0 bottom-0 z-30 max-h-[55vh] overflow-auto rounded-t-3xl border border-line bg-panel shadow-xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(4rem+env(safe-area-inset-top))] md:bottom-24 md:max-h-none md:rounded-3xl md:pb-4'
+const sheet = 'fixed inset-x-0 bottom-0 z-30 overflow-auto rounded-t-3xl border border-line bg-panel shadow-xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(4rem+env(safe-area-inset-top))] md:bottom-24 md:max-h-none md:rounded-3xl md:pb-4'
 const isWide = () => window.matchMedia('(min-width: 768px)').matches
 
 function Tap({ icon, label, ...rest }: { icon: Parameters<typeof Icon>[0]['name']; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
@@ -117,6 +119,7 @@ function FacetSection({ s }: { s: Shape }) {
 }
 
 function Properties() {
+  const fonts = useLibrary((l) => l.fonts)
   const { shapes, selected, edit } = useStore()
   const [exporting, setExporting] = useState(false)
   const s = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
@@ -148,7 +151,7 @@ function Properties() {
     useStore.getState().select([image.id])
   }
   return (
-    <aside className={`${sheet} p-4 md:left-auto md:right-3 md:w-60`}>
+    <aside className={`${sheet} max-h-[40vh] p-4 md:left-auto md:right-3 md:w-60`}>
       <h2 className="mb-3 text-base font-semibold">Properties</h2>
       {!s ? <p className="text-muted">{selected.length ? `${selected.length} shapes selected.` : 'Select a shape to edit it.'}</p> : (
         <div key={s.id} className="space-y-3">
@@ -189,7 +192,7 @@ function Properties() {
           )}
           {s.type === 'text' && <div className="flex gap-2">
             <select aria-label="Font" className={field} value={s.font ?? 'sans-serif'} onChange={(e) => set({ font: e.target.value })}>
-              {['sans-serif', 'serif', 'monospace', 'cursive'].map((f) => <option key={f}>{f}</option>)}
+              {['sans-serif', 'serif', 'monospace', 'cursive', ...fonts.map((f) => f.name)].map((f) => <option key={f}>{f}</option>)}
             </select>
             <select aria-label="Weight" className={field} value={s.weight ?? 400} onChange={(e) => set({ weight: Number(e.target.value) })}>
               <option value={300}>Light</option><option value={400}>Regular</option><option value={900}>Black</option><option value={700}>Bold</option>
@@ -219,12 +222,14 @@ function Properties() {
           </div>}
           {!['text', 'image', 'frame'].includes(s.type) && <FacetSection s={s} />}
           {!['image', 'frame'].includes(s.type) && <IsoSection s={s} set={set} />}
+          <ObjectTools s={s} />
           {s.type === 'frame' && <select aria-label="Frame preset" className={field} value="" onChange={(e) => { const [, width, height] = sizes[Number(e.target.value)]; set({ width, height }) }}>
             <option value="" disabled>Apply a size preset</option>
             {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
           </select>}
         </div>
       )}
+      <Arrange />
       {pair.length === 2 && image && vector && <button className="mt-3 w-full rounded-xl bg-accent py-2 text-white" onClick={applyMask}>Mask with Shape</button>}
       {s?.mask && <button className="mt-3 w-full rounded-xl bg-bg py-2" onClick={() => set({ mask: undefined })}>Remove mask</button>}
       <h3 className="mb-2 mt-4 font-semibold">Boolean</h3>
@@ -251,8 +256,30 @@ export default function App() {
     return next
   })
   const [open, setOpen] = useState(isWide)
+  const picked = selected.join()
+  // move the selection one step, or delete one layer
+  const shift = (ids: string[], step: 1 | -1) => edit((all) => {
+    const next = [...all]
+    const order = next.map((_, i) => i)
+    if (step > 0) order.reverse()
+    for (const i of order) {
+      const j = i + step
+      if (ids.includes(next[i]?.id) && next[j] && !ids.includes(next[j].id)) [next[i], next[j]] = [next[j], next[i]]
+    }
+    return next
+  })
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).matches('input, textarea')) return
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); setOpen((o) => !o) }
+      if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); shift(useStore.getState().selected, e.key === 'PageUp' ? 1 : -1) }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   const [props, setProps] = useState(isWide)
   // phones show one sheet at a time
+  useEffect(() => { if (props) window.dispatchEvent(new Event('canvas-reveal')) }, [props, picked])
   const toggleLayers = () => { setOpen(!open); if (!isWide()) setProps(false) }
   const toggleProps = () => { setProps(!props); if (!isWide()) setOpen(false) }
   const [dark, setDark] = useState(false)
@@ -273,9 +300,9 @@ export default function App() {
         <Tap icon={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme} />
         <Tap icon="props" label="Properties" on={props} onClick={toggleProps} />
       </header>
-      {(open || props) && <div aria-hidden className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => { setOpen(false); setProps(false) }} />}
+      {open && <div aria-hidden className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => { setOpen(false); setProps(false) }} />}
       {open && (
-        <nav className={`${sheet} p-2 md:left-3 md:right-auto md:w-52`}>
+        <nav className={`${sheet} max-h-[55vh] p-2 md:left-3 md:right-auto md:w-60`}>
           <h2 className="p-2 text-base font-semibold">Layers</h2>
           {!shapes.length && <p className="px-2 text-muted">Draw a shape to add a layer.</p>}
           {[...shapes].reverse().map((s) => (
@@ -283,15 +310,21 @@ export default function App() {
               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); reorder(e.dataTransfer.getData('text/plain'), s.id) }}
               className={`flex items-center rounded-2xl ${selected.includes(s.id) ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
               <button className={`min-w-0 flex-1 truncate px-3 py-2 text-left ${s.hidden ? 'opacity-40' : ''}`}
-                onClick={(e) => select(!e.shiftKey ? [s.id] : selected.includes(s.id) ? selected.filter((i) => i !== s.id) : [...selected, s.id])}>
+                onClick={(e) => !s.locked && select(!e.shiftKey ? [s.id] : selected.includes(s.id) ? selected.filter((i) => i !== s.id) : [...selected, s.id])}>
                 {s.name}
               </button>
+              {([['▲', 'Move up', () => shift([s.id], 1)], ['▼', 'Move down', () => shift([s.id], -1)],
+                [s.locked ? '🔒' : '🔓', s.locked ? 'Unlock' : 'Lock', () => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, locked: !i.locked } : i))); select(selected.filter((i) => i !== s.id)) }],
+                ['✕', 'Delete', () => { edit((all) => all.filter((i) => i.id !== s.id)); select(selected.filter((i) => i !== s.id)) }]] as const).map(([icon, label, run]) => (
+                <button key={label} className="px-1 py-2 text-xs" aria-label={`${label} ${s.name}`} title={label} onClick={run}>{icon}</button>
+              ))}
               <button className="px-2 py-2 text-xs" aria-label={`${s.hidden ? 'Show' : 'Hide'} ${s.name}`}
                 onClick={() => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, hidden: !i.hidden } : i))); select(selected.filter((i) => i !== s.id)) }}>
                 {s.hidden ? 'Show' : 'Hide'}
               </button>
             </div>
           ))}
+          <Library />
         </nav>
       )}
       {props && <Properties />}

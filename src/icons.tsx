@@ -1,4 +1,6 @@
 const paths = {
+  pencil: 'M3 17c4-8 6 4 10-3s5-6 8-9',
+  direct: 'M6 3l13 9-6 1-3 6z',
   frame: 'M7 3v18M17 3v18M3 7h18M3 17h18',
   select: 'M5 3l14 7-6 2-3 6z',
   rectangle: 'M4 5h16v14H4z',

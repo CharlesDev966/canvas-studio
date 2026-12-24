@@ -1,5 +1,6 @@
 import paper from 'paper'
 import { facetItem } from './facet'
+import { pathOf, absolute } from './pen'
 import { useStore, Shape, Plane } from './store'
 
 // 30° isometric projections [a, b, c, d], applied about the shape's centre
@@ -106,10 +107,11 @@ export function makeFace(s: Shape): paper.Item {
     item = new paper.CompoundPath(s.d!)
     item.fillRule = 'evenodd'
     item.bounds = box
+  } else if (s.type === 'pen' && s.nodes) {
+    item = pathOf(absolute(s), s.closed)
   } else if (s.type === 'pen') {
     item = new paper.Path({
       segments: s.points!.map((p) => [s.x + p.x * s.width, s.y + p.y * s.height]),
-      strokeCap: 'round', strokeJoin: 'round'
     })
   } else {
     item = textItem(s)
@@ -122,6 +124,10 @@ export function makeFace(s: Shape): paper.Item {
   } as any)
   item.strokeColor = s.stroke ? new paper.Color(s.stroke) : null
   item.strokeWidth = s.strokeWidth
+  if (s.type !== 'text') {
+    item.strokeCap = s.cap ?? (s.type === 'pen' ? 'round' : 'butt')
+    item.strokeJoin = s.join ?? (s.type === 'pen' ? 'round' : 'miter')
+  }
   item.rotate(s.rotation, box.center)
   if (s.iso) item.transform(isoMatrix(s.iso, box.center))
   return item

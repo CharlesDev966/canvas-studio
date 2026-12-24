@@ -11,7 +11,7 @@ import { useBoard, sizes } from './board'
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
-  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
+  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['direct', 'Direct selection', 'A'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
 ]
 
 function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit: (n: number) => void }) {
@@ -190,6 +190,18 @@ function Properties() {
             </label>
             <NumberField label="Line height" value={s.lineHeight ?? 1.2} min={0.5} onCommit={(lineHeight) => set({ lineHeight })} />
             <NumberField label="Letter spacing" value={s.spacing ?? 0} onCommit={(spacing) => set({ spacing })} />
+          </div>}
+          {!['text', 'image', 'frame'].includes(s.type) && <div className="grid grid-cols-2 gap-2">
+            <label className="block text-muted">Stroke cap
+              <select className={`${field} mt-1 text-fg`} value={s.cap ?? (s.type === 'pen' ? 'round' : 'butt')} onChange={(e) => set({ cap: e.target.value as Shape['cap'] })}>
+                <option value="butt">Butt</option><option value="round">Round</option><option value="square">Square</option>
+              </select>
+            </label>
+            <label className="block text-muted">Stroke join
+              <select className={`${field} mt-1 text-fg`} value={s.join ?? (s.type === 'pen' ? 'round' : 'miter')} onChange={(e) => set({ join: e.target.value as Shape['join'] })}>
+                <option value="miter">Miter</option><option value="round">Round</option><option value="bevel">Bevel</option>
+              </select>
+            </label>
           </div>}
           {!['text', 'image', 'frame'].includes(s.type) && <FacetSection s={s} />}
           {!['image', 'frame'].includes(s.type) && <IsoSection s={s} set={set} />}

@@ -136,10 +136,21 @@ export const withKids = (all: Shape[], ids: string[]) => {
   return all.filter((s) => ids.includes(s.id) || ids.includes(own.get(s.id)?.id ?? '')).map((s) => s.id)
 }
 
+// One damaged layer must never blank the whole canvas
+function safeItem(s: Shape): paper.Item {
+  try {
+    if (![s.x, s.y, s.width, s.height, s.rotation].every(Number.isFinite)) throw new Error('invalid numbers')
+    return makeItem(s)
+  } catch (error) {
+    console.warn('Skipped a layer that could not be drawn:', s.name, error)
+    return new paper.Group()
+  }
+}
+
 export function render(all: Shape[], only = all.map((s) => s.id)): paper.Item[] {
   const own = owners(all), list = all.filter((s) => only.includes(s.id) && !s.hidden && !own.get(s.id)?.hidden)
-  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? makeItem(s) : new paper.Group({
-    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), makeItem(s), ...list.filter((c) => own.get(c.id) === s).map(makeItem)],
+  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? safeItem(s) : new paper.Group({
+    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), safeItem(s), ...list.filter((c) => own.get(c.id) === s).map(safeItem)],
     clipped: true
   }))
 }

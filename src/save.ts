@@ -1,5 +1,5 @@
 import { useStore, Shape } from './store'
-import { useBoard } from './board'
+import { useBoard, sizes } from './board'
 import { images } from './geometry'
 import { useLibrary, loadFont, Asset, Font } from './library'
 
@@ -30,7 +30,7 @@ export async function autosave() {
     await Promise.all((doc.fonts ?? []).map((f) => loadFont(f).catch(() => {})))
     useLibrary.setState({ assets: doc.assets ?? [], fonts: doc.fonts ?? [] })
     useStore.setState({ shapes: doc.shapes })
-    useBoard.setState({ size: doc.size })
+    useBoard.setState({ size: sizes[doc.size] ? doc.size : 0 })
   }
   let timer = 0
   const write = () => {

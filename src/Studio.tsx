@@ -347,7 +347,7 @@ export default function Studio() {
       {saving && <ExportModal onClose={() => setSaving(false)} />}
       <h1 className="sr-only">Cloudie vector design studio</h1>
       <p className="sr-only">Draw shapes, add print effects and export PNG, SVG, GIF or stickers in your browser.</p>
-      <div className="absolute right-3 top-3 z-10 hidden gap-2 xl:flex">
+      <div className="absolute right-3 top-3 z-10 hidden gap-2 min-[1760px]:flex">
         {([['/backdrop', 'Backdrop'], ['/bento', 'Bento Grid'], ['/vector-trace', 'Trace'], ['/store-shots', 'Store'], ['/logo-grid', 'Logo']] as const).map(([to, name]) => (
           <Link key={to} to={to} className="rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10">{name}</Link>
         ))}

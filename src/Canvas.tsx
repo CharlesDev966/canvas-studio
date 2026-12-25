@@ -5,7 +5,7 @@ import { facetShape } from './facet'
 import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids, hasAura } from './geometry'
 import { N, pathOf, read, fit as fitNodes, toNodes, insertAt, constrain, overlay, kindOf, convert, dragHandle, bend, relax, CORNER, SMOOTH, SYMMETRIC, AUTO } from './pen'
 import { applyFx, useFx } from './fx'
-import { useBoard, useView, sizes } from './board'
+import { useBoard, useView } from './board'
 import { paths } from './icons'
 
 let count = 0
@@ -131,6 +131,11 @@ export default function Canvas() {
     const view = paper.view
     let space = false
     const GRID = 8
+    // shapes are immutable, so their measured bounds can be reused
+    const bounds = new WeakMap<Shape, paper.Rectangle>()
+    const boxOf = (s: Shape) => bounds.get(s) ?? bounds.set(s, boundsOf(s)).get(s)!
+    let memo = { base: '', all: [] as Shape[] }
+    const parse = (base: string): Shape[] => (memo.base === base ? memo : (memo = { base, all: JSON.parse(base) })).all
     type Box = paper.Rectangle
     let drag:
       | { mode: 'pan'; x: number; y: number }
@@ -159,7 +164,7 @@ export default function Canvas() {
       return useStore.getState().snap ? Math.round(lines[0] / GRID) * GRID - lines[0] : 0
     }
     const others = (skip: string[]) =>
-      useStore.getState().shapes.filter((s) => !s.hidden && !skip.includes(s.id)).map(boundsOf)
+      useStore.getState().shapes.filter((s) => !s.hidden && !skip.includes(s.id)).map(boxOf)
     const snapPoint = (p: paper.Point, skip: string[]) => {
       const o = others(skip)
       return p.add(new paper.Point(snapAxis('x', [p.x], o), snapAxis('y', [p.y], o)))
@@ -217,7 +222,11 @@ export default function Canvas() {
       post.getContext('2d')!.putImageData(applyFx(pixels, fx, view.zoom * dpr, o.x * dpr, o.y * dpr), 0, 0)
     }
 
-    const draw = () => {
+    // pointer events can outpace the screen: repaint at most once per frame
+    let paintFrame = 0
+    const draw = () => { paintFrame ||= requestAnimationFrame(paint) }
+    const paint = () => {
+      paintFrame = 0
       if (useStore.getState().tool !== 'facet') poly = []
       const { shapes, selected } = useStore.getState()
       paper.project.activeLayer.removeChildren()
@@ -302,7 +311,7 @@ export default function Canvas() {
         g.strokeWidth = 1 / view.zoom
       })
       // white artboard, kept outside Paper so effects and SVG export skip it
-      const { size, grid } = useBoard.getState(), [, w, h] = sizes[size]
+      const { w, h, grid } = useBoard.getState()
       const corner = view.projectToView(new paper.Point(0, 0)), step = 40 * view.zoom
       Object.assign(sheet.current!.style, {
         left: `${corner.x}px`, top: `${corner.y}px`, width: `${w * view.zoom}px`, height: `${h * view.zoom}px`,
@@ -499,14 +508,14 @@ export default function Canvas() {
       if (drag.mode === 'marquee') {
         drag.end = p
         const area = new paper.Rectangle(drag.start, p), base = drag.base
-        st.select(withGroups(st.shapes, st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && !s.locked && (s.type === 'frame' ? area.contains(boundsOf(s)) : area.intersects(boundsOf(s))))).map((s) => s.id)))
+        st.select(withGroups(st.shapes, st.shapes.filter((s) => base.includes(s.id) || (!s.hidden && !s.locked && (s.type === 'frame' ? area.contains(boxOf(s)) : area.intersects(boxOf(s))))).map((s) => s.id)))
         return
       }
       if (drag.mode === 'move') {
         let d = p.subtract(drag.start)
         if (!drag.moved && d.length * view.zoom < 3) return
         drag.moved = true
-        let ids = withKids(JSON.parse(drag.base), st.selected)
+        let ids = withKids(parse(drag.base), st.selected)
         if (drag.alt) {
           const all: Shape[] = JSON.parse(drag.base), added = copies(all.filter((s) => ids.includes(s.id)), 0)
           drag.base = JSON.stringify([...all, ...added]); drag.alt = false
@@ -517,7 +526,7 @@ export default function Canvas() {
         d = d.add(new paper.Point(
           snapAxis('x', [b.left + d.x, b.center.x + d.x, b.right + d.x], o),
           snapAxis('y', [b.top + d.y, b.center.y + d.y, b.bottom + d.y], o)))
-        const orig: Shape[] = JSON.parse(drag.base)
+        const orig = parse(drag.base)
         st.live(orig.map((s) => ids.includes(s.id) ? { ...s, x: s.x + d.x, y: s.y + d.y } : s))
         return
       }
@@ -555,7 +564,7 @@ export default function Canvas() {
         if (s.width < 3 && s.height < 3) {
           st.live(s.type === 'pen' ? st.shapes.filter((i) => i !== s)
             : st.shapes.map((i) => i !== s ? i : s.type === 'frame'
-            ? { ...i, width: sizes[useBoard.getState().size][1], height: sizes[useBoard.getState().size][2] } : { ...i, width: 100, height: 100 }))
+            ? { ...i, width: useBoard.getState().w, height: useBoard.getState().h } : { ...i, width: 100, height: 100 }))
           if (s.type === 'pen') st.select([])
         }
         st.commit(done.before)
@@ -772,7 +781,7 @@ export default function Canvas() {
 
     const fit = () => {
       stopMotion()
-      const [, w, h] = sizes[useBoard.getState().size]
+      const { w, h } = useBoard.getState()
       const { width, height } = view.viewSize
       const side = width > 900 ? 500 : 32
       view.zoom = Math.max(0.05, Math.min((width - side) / w, (height - 180) / h))
@@ -784,7 +793,7 @@ export default function Canvas() {
       stopMotion()
       const { shapes, selected } = useStore.getState()
       const picked = shapes.filter((s) => selected.includes(s.id)).map(boundsOf)
-      const [, w, h] = sizes[useBoard.getState().size]
+      const { w, h } = useBoard.getState()
       const area = picked.length ? picked.reduce((a, b) => a.unite(b)) : new paper.Rectangle(0, 0, w, h)
       const { width, height } = view.viewSize, top = 90, bottom = height * 0.6
       view.zoom = Math.max(0.05, Math.min(2, (width - 48) / Math.max(area.width, 1), (bottom - top - 24) / Math.max(area.height, 1)))
@@ -792,7 +801,7 @@ export default function Canvas() {
       draw()
     }
     window.addEventListener('canvas-reveal', reveal)
-    const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.size !== old.size) fit(); draw() })
+    const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.w !== old.w || now.h !== old.h) fit(); draw() })
 
     // Node actions come from the bar, the keyboard and double-clicks. Nothing picked means every node.
     const change = (one: Shape, nodes: N[], closed: boolean, key = '') =>
@@ -901,7 +910,7 @@ export default function Canvas() {
     window.addEventListener('blur', release)
     return () => {
       document.fonts.removeEventListener('loadingdone', draw)
-      resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
+      resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame)
       canvas.removeEventListener('dblclick', dblclick)
       canvas.removeEventListener('gesturestart', noGesture)
       window.removeEventListener('canvas-zoom', onZoom)

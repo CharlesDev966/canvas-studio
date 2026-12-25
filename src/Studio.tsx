@@ -1,8 +1,9 @@
 import AutoOutline from './AutoOutline'
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Seo from './Seo'
 import Canvas from './Canvas'
+import SizeMenu from './SizeMenu'
 import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
@@ -22,6 +23,7 @@ import { useBoard, useView, sizes } from './board'
 
 // bottom sheet on phones, floating side panel from 768px up
 const sheet = 'fixed inset-x-0 bottom-0 z-30 overflow-auto rounded-t-3xl border border-line bg-panel shadow-xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(4rem+env(safe-area-inset-top))] md:bottom-24 md:max-h-none md:rounded-3xl md:pb-4'
+const Paint3D = lazy(() => import('./tools/paint3d/Paint3D')) // three.js loads only when opened
 const isWide = () => window.matchMedia('(min-width: 768px)').matches
 
 function Tap({ icon, label, ...rest }: { icon: IconName; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
@@ -318,7 +320,8 @@ export default function Studio() {
     return () => window.removeEventListener('keydown', keys)
   }, [])
   const { tool, setTool, shapes, selected, select, edit, snap, toggleSnap, undo, redo, past, future } = useStore()
-  const { size, grid } = useBoard()
+  const [paint3d, setPaint3d] = useState(false)
+  const grid = useBoard((b) => b.grid)
   const reorder = (from: string, to: string) => edit((all) => {
     const next = [...all], a = next.findIndex((i) => i.id === from), b = next.findIndex((i) => i.id === to)
     if (a >= 0 && b >= 0) next.splice(b, 0, ...next.splice(a, 1))
@@ -359,6 +362,7 @@ export default function Studio() {
     <main className="relative h-full">
       <Seo page="studio" />
       <Canvas />
+      {paint3d && <Suspense fallback={null}><Paint3D onClose={() => setPaint3d(false)} /></Suspense>}
       {saving && <ExportModal onClose={() => setSaving(false)} />}
       <h1 className="sr-only">Cloudie vector design studio</h1>
       <p className="sr-only">Draw shapes, add print effects and export PNG, SVG, GIF or stickers in your browser.</p>
@@ -376,9 +380,7 @@ export default function Studio() {
             <Tap icon="redo" label="Redo" disabled={!future.length} onClick={redo} />
             <Tap icon="snap" label="Snap to grid" on={snap} onClick={toggleSnap} />
             <Tap icon="grid" label="Show grid" on={grid} onClick={() => useBoard.setState({ grid: !grid })} />
-            <select aria-label="Canvas size" className="h-9 min-w-0 flex-1 truncate whitespace-nowrap rounded-2xl bg-bg px-2 md:w-52 md:flex-none" value={size} onChange={(e) => { useBoard.setState({ size: Number(e.target.value) }); e.target.blur() }}>
-              {sizes.map(([name, w, h], i) => <option key={name} value={i}>{name}, {w}×{h}</option>)}
-            </select>
+            <SizeMenu />
             <Tap icon={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme} />
           </>}
           <Tap icon="props" label="Properties" on={props} onClick={toggleProps} />
@@ -415,6 +417,7 @@ export default function Studio() {
           ))}
           <Library />
           <h2 className="mb-1 mt-4 font-semibold">Tools</h2>
+          <button onClick={() => setPaint3d(true)} className="mb-2 block w-full rounded-2xl bg-bg px-3 py-2 text-left">3D Paint<span className="block text-xs text-muted">Render 3D models onto the canvas</span></button>
           {([['/backdrop', 'Backdrop', 'Frame screenshots on gradients'], ['/bento', 'Bento Grid', 'Stats and images in one graphic'], ['/vector-trace', 'Vector Trace', 'Turn images into editable SVG'], ['/store-shots', 'Store Shots', 'App Store and Play screenshots'], ['/logo-grid', 'Logo Grid', 'Geometric logo maker']] as const).map(([to, name, about]) => (
             <Link key={to} to={to} className="mb-2 block rounded-2xl bg-bg px-3 py-2">{name}<span className="block text-xs text-muted">{about}</span></Link>
           ))}

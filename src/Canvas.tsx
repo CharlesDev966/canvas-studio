@@ -890,6 +890,7 @@ export default function Canvas() {
     resize.observe(el)
     const unsubscribe = useStore.subscribe(draw)
     const unsubscribeFx = useFx.subscribe(draw)
+    document.fonts.addEventListener('loadingdone', draw) // text redraws once a web font arrives
     canvas.addEventListener('pointerdown', touchDown)
     canvas.addEventListener('pointermove', touchMove)
     canvas.addEventListener('pointerup', touchUp)
@@ -899,6 +900,7 @@ export default function Canvas() {
     window.addEventListener('keyup', keyup)
     window.addEventListener('blur', release)
     return () => {
+      document.fonts.removeEventListener('loadingdone', draw)
       resize.disconnect(); unsubscribeBoard(); unsubscribe(); unsubscribeFx(); cancelAnimationFrame(frame)
       canvas.removeEventListener('dblclick', dblclick)
       canvas.removeEventListener('gesturestart', noGesture)

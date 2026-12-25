@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { artworkSVG, download } from './geometry'
+import { embedFonts } from './fontTools'
 import { applyFx, useFx } from './fx'
 import { gif, sticker } from './formats'
 
@@ -32,7 +33,12 @@ type Format = (typeof formats)[number]
 
 export default function ExportModal({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const art = useMemo(artworkSVG, [])
+  const raw = useMemo(artworkSVG, [])
+  const [art, setArt] = useState<Art | null>(null)
+  const [missing, setMissing] = useState<string[]>([])
+  useEffect(() => {
+    if (raw) embedFonts(raw.svg, raw.texts).then(({ svg, failed }) => { setArt({ ...raw, svg }); setMissing(failed) })
+  }, [raw])
   const mode = useFx((s) => s.mode)
   const [format, setFormat] = useState<Format>('PNG')
   const [scale, setScale] = useState(1)
@@ -40,8 +46,8 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   useEffect(() => {
     if (!ref.current!.open) ref.current!.showModal()
-    ref.current!.querySelector<HTMLButtonElement>('[data-save]')?.focus() // Enter downloads straight away
-  }, [])
+    }, [])
+  useEffect(() => { if (art) ref.current!.querySelector<HTMLButtonElement>('[data-save]')?.focus() }, [!!art]) // Enter downloads straight away
 
   const scaled = format === 'PNG' || format === 'GIF'
   const fits = (n: number) => !!art && size(art, n).every((v) => v <= (format === 'GIF' ? 4096 : 8192))
@@ -75,7 +81,8 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     <dialog ref={ref} onClose={onClose} aria-labelledby="export-title"
       className="w-72 rounded-3xl border border-line bg-panel p-4 text-fg shadow-xl backdrop:bg-black/50">
       <h2 id="export-title" className="mb-3 text-base font-semibold">Export</h2>
-      {!art ? <p className="text-muted">Nothing visible to export.</p> : <>
+      {!art ? <p className="text-muted">{raw ? 'Preparing fonts…' : 'Nothing visible to export.'}</p> : <>
+        {missing.length > 0 && <p role="alert" className="mb-2">Could not embed {missing.join(', ')}. The export will use a fallback font.</p>}
         <div className="flex gap-1">
           {formats.map((f) => <button key={f} aria-pressed={format === f} className={choice(format === f)} onClick={() => { setFormat(f); setScale(1); setError('') }}>{f}</button>)}
         </div>

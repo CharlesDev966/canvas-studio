@@ -16,6 +16,7 @@ export interface Shape {
   hidden?: boolean
   group?: string
   radius?: number
+  fillRule?: 'nonzero' // glyph outlines overlap, so even-odd would punch holes
   aura?: Aura // replaces the flat or gradient fill while fill is set
   gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
   lineHeight?: number

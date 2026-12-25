@@ -22,6 +22,11 @@ export const routes = {
     path: '/vector-trace', name: 'Vector Trace',
     title: 'Vector Trace: free image to SVG converter | Cloudie',
     description: 'Turn PNG, JPG and WebP images into clean, editable SVG in your browser. Trace logos, line art and flat color, then export or edit.'
+  },
+  store: {
+    path: '/store-shots', name: 'Store Shots',
+    title: 'Store Shots: App Store and Google Play screenshot generator | Cloudie',
+    description: 'Make App Store and Google Play screenshot sets with device frames, gradients and headlines, then download every slide at full resolution.'
   }
 } as const
 

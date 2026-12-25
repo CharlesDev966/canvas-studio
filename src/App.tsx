@@ -7,7 +7,8 @@ const pages: Record<RouteKey, ComponentType> = {
   studio: Studio,
   backdrop: lazy(() => import('./pages/BackdropPage')),
   bento: lazy(() => import('./pages/BentoPage')),
-  trace: lazy(() => import('./pages/VectorTracePage'))
+  trace: lazy(() => import('./pages/VectorTracePage')),
+  store: lazy(() => import('./pages/StoreShotsPage'))
 }
 
 export default function App() {

@@ -27,6 +27,16 @@ export const routes = {
     path: '/store-shots', name: 'Store Shots',
     title: 'Store Shots: App Store and Google Play screenshot generator | Cloudie',
     description: 'Make App Store and Google Play screenshot sets with device frames, gradients and headlines, then download every slide at full resolution.'
+  },
+  logo: {
+    path: '/logo-grid', name: 'Logo Grid',
+    title: 'Logo Grid: geometric grid logo maker | Cloudie',
+    description: 'Build geometric logos on square and isometric grids with mirroring, then export clean SVG or PNG.'
+  },
+  icons: {
+    path: '/icon-pack', name: 'Icon Pack',
+    title: 'Icon Pack: favicon and app icon generator | Cloudie',
+    description: 'Turn an SVG or PNG logo into favicons and app icons in one ZIP, right in your browser.'
   }
 } as const
 

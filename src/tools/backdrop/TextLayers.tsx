@@ -67,14 +67,14 @@ export default function TextLayers({ state, boxes, selected, onSelect, update }:
     lastTap.current = { id, time: now }
   }
 
-  const handle = 'absolute h-4 w-4 rounded-full border-2 border-accent bg-white touch-none'
+  const handle = 'absolute h-4 w-4 rounded-full border-2 border-zinc-900 bg-white touch-none'
   return (
     <div ref={root} className="pointer-events-none absolute inset-0">
       {(Object.keys(boxes) as LayerId[]).map((id) => {
         const box = boxes[id]!, on = selected === id
         return (
           <div key={id} data-layer role="button" tabIndex={0} aria-label={`${names[id]} text. Press Enter to edit.`}
-            className={`pointer-events-auto absolute cursor-move touch-none rounded border ${on ? 'border-accent' : 'border-transparent hover:border-white/70'}`}
+            className={`pointer-events-auto absolute cursor-move touch-none rounded border ${on ? 'border-white shadow-[0_0_0_1px_#18181b]' : 'border-transparent hover:border-white/70'}`}
             style={{ left: `${((box.cx - box.w / 2) / state.width) * 100}%`, top: `${((box.cy - box.h / 2) / state.height) * 100}%`, width: `${(box.w / state.width) * 100}%`, height: `${(box.h / state.height) * 100}%`, transform: `rotate(${state[id].rotation}deg)` }}
             onFocus={() => onSelect(id)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setEditing(id) } }}
             onPointerDown={down(id, 'move')} onPointerMove={move(id)} onPointerUp={up(id)} onPointerCancel={() => { gesture.current = null }}>
@@ -86,13 +86,13 @@ export default function TextLayers({ state, boxes, selected, onSelect, update }:
         )
       })}
       {editing && (
-        <div role="dialog" aria-label={`Edit ${names[editing]}`} className="pointer-events-auto absolute left-1/2 top-1/2 z-20 w-[min(90%,22rem)] -translate-x-1/2 -translate-y-1/2 space-y-2 rounded-2xl border border-line bg-panel p-3 shadow-2xl"
+        <div role="dialog" aria-label={`Edit ${names[editing]}`} className="pointer-events-auto absolute left-1/2 top-1/2 z-20 max-lg:fixed w-[min(90%,22rem)] -translate-x-1/2 -translate-y-1/2 space-y-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3 text-[13px] shadow-2xl"
           onKeyDown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); setEditing(null) } }}>
           <textarea autoFocus aria-label="Edit text" rows={2} value={state[editing].text} onFocus={(e) => e.target.select()}
-            className="w-full resize-none rounded-xl bg-bg px-3 py-2 outline-none ring-accent focus:ring-2" onChange={(e) => update(editing, { text: e.target.value })} />
+            className="w-full resize-none rounded-lg bg-zinc-100 dark:bg-zinc-900 px-3 py-2 outline-none ring-zinc-400 focus:ring-2" onChange={(e) => update(editing, { text: e.target.value })} />
           {editing === 'headline' && <input aria-label="Edit subtitle" placeholder="Subtitle (optional)" value={state.headline.subtitle}
-            className="w-full rounded-xl bg-bg px-3 py-2 outline-none ring-accent focus:ring-2" onChange={(e) => update('headline', { subtitle: e.target.value })} />}
-          <button className="w-full rounded-xl bg-accent py-2 text-white" onClick={() => setEditing(null)}>Done</button>
+            className="w-full rounded-lg bg-zinc-100 dark:bg-zinc-900 px-3 py-2 outline-none ring-zinc-400 focus:ring-2" onChange={(e) => update('headline', { subtitle: e.target.value })} />}
+          <button className="w-full rounded-lg bg-zinc-900 py-1.5 font-medium text-white dark:bg-white dark:text-zinc-900" onClick={() => setEditing(null)}>Done</button>
         </div>
       )}
     </div>

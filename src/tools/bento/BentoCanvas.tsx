@@ -160,7 +160,7 @@ const BentoCanvas = forwardRef<StageHandle, Props>(({ state, onSelect, selected 
   const box = selected === null ? null : tileRects(state)[selected]
   return (
     <Stage ref={handle} width={width} height={height} label="Bento grid preview" draw={render} onPoint={press}>
-      {box && <div aria-hidden className="pointer-events-none absolute border-2 border-accent"
+      {box && <div aria-hidden className="pointer-events-none absolute border-2 border-white shadow-[0_0_0_1px_#18181b]"
         style={{ left: `${(box.x / width) * 100}%`, top: `${(box.y / height) * 100}%`, width: `${(box.width / width) * 100}%`, height: `${(box.height / height) * 100}%`, borderRadius: `${(state.radius / box.width) * 100}% / ${(state.radius / box.height) * 100}%` }} />}
     </Stage>
   )

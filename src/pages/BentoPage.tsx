@@ -4,16 +4,19 @@ import BentoCanvas from '../tools/bento/BentoCanvas'
 import { GridControls, TileControls } from '../tools/bento/BentoControls'
 import { initial, type BentoState, type Tile } from '../tools/bento/types'
 import type { StageHandle } from '../tools/shared/Stage'
-import { panel, ToolShell } from '../tools/shared/ui'
+import { ToolShell } from '../tools/shared/ui'
 import { useExport } from '../tools/shared/useExport'
 import { useImagePaste } from '../tools/shared/useImagePaste'
 
 export default function BentoPage() {
   const [state, setState] = useState(initial)
+  const [tab, setTab] = useState('Layout')
   const [selected, setSelected] = useState<number | null>(null)
   const canvas = useRef<StageHandle>(null)
   const { toast, setToast, save, copy } = useExport(canvas, 'cloudie-bento.png')
   const tiles = state.tiles[state.template]
+  // tapping a tile on the canvas brings up its controls, unless its style is already open
+  const pick = useCallback((i: number | null) => { setSelected(i); if (i !== null) setTab((t) => (t === 'Style' ? t : 'Content')) }, [])
 
   const update = useCallback((patch: Partial<BentoState>) => {
     if (patch.template) setSelected(null)
@@ -34,19 +37,17 @@ export default function BentoPage() {
   const load = useImagePaste(place, setToast)
 
   return (
-    <main className="flex h-full flex-col overflow-auto lg:overflow-hidden"
+    <main className="studio h-full overflow-auto bg-zinc-50 text-zinc-900 dark:bg-black dark:text-zinc-100 lg:flex lg:flex-col lg:overflow-hidden"
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files[0]) }}>
       <Seo page="bento" />
-      <ToolShell title="Bento Grid" onCopy={copy} onSave={save} toast={toast}>
-        <aside aria-label="Layout and background" className={`${panel} order-3 lg:order-1`}><GridControls state={state} update={update} /></aside>
-        <div className="order-1 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 lg:order-2">
-          <BentoCanvas ref={canvas} state={state} selected={selected} onSelect={setSelected} />
-          <p className="text-xs text-muted">Click a tile to edit it. Ctrl/⌘ + C copies, Ctrl/⌘ + S downloads.</p>
-        </div>
-        <aside aria-label="Tile settings" className={`${panel} order-2 lg:order-3`}>
-          <TileControls tiles={tiles} selected={selected} onSelect={setSelected} update={updateTile} onFile={load} />
-        </aside>
-      </ToolShell>
+      <ToolShell title="Bento Grid" onCopy={copy} onSave={save} toast={toast}
+        tabs={['Layout', 'Background', 'Content', 'Style']} tab={tab} onTab={setTab}
+        leftName="Layout and background" left={<GridControls state={state} update={update} />}
+        rightName="Tile settings" right={<TileControls tiles={tiles} selected={selected} onSelect={setSelected} update={updateTile} onFile={load} />}
+        preview={<>
+          <BentoCanvas ref={canvas} state={state} selected={selected} onSelect={pick} />
+          <p className="text-xs text-zinc-500 max-lg:hidden">Click a tile to edit it.</p>
+        </>} />
     </main>
   )
 }

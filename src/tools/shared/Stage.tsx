@@ -60,9 +60,9 @@ const Stage = forwardRef<StageHandle, Props>(({ width, height, label, draw, onPo
   }
 
   return (
-    <div data-stage className="relative [--mh:60vh] lg:[--mh:calc(100vh-9rem)]"
+    <div data-stage className="relative [--mh:calc(42vh-1.5rem)] lg:[--mh:calc(100vh-7rem)]"
       style={{ width: `min(100%, calc(var(--mh) * ${width / height}))`, aspectRatio: `${width} / ${height}` }}>
-      <canvas ref={ref} {...{ hidpi: 'off' }} role="img" aria-label={label} className="block !h-full !w-full !touch-auto rounded-xl shadow-2xl shadow-black/30"
+      <canvas ref={ref} {...{ hidpi: 'off' }} role="img" aria-label={label} className="block !h-full !w-full !touch-auto rounded-lg shadow-lg shadow-black/15 ring-1 ring-black/5 dark:ring-white/10"
         onPointerDown={(e) => onPoint?.(scope.current!, ...at(e))} />
       {children}
       {picking && <div aria-label="Sample a color" className="absolute inset-0 z-30 cursor-crosshair touch-none" onPointerDown={sample} />}

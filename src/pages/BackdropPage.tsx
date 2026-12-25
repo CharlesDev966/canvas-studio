@@ -4,12 +4,13 @@ import BackdropCanvas, { type BackdropHandle, type Boxes } from '../tools/backdr
 import { CanvasControls, LayerControls, type Update } from '../tools/backdrop/BackdropControls'
 import TextLayers, { type UpdateLayer } from '../tools/backdrop/TextLayers'
 import { initial, type LayerId } from '../tools/backdrop/types'
-import { panel, ToolShell } from '../tools/shared/ui'
+import { ToolShell } from '../tools/shared/ui'
 import { useExport } from '../tools/shared/useExport'
 import { useImagePaste } from '../tools/shared/useImagePaste'
 
 export default function BackdropPage() {
   const [state, setState] = useState(initial)
+  const [tab, setTab] = useState('Layout')
   const [image, setImage] = useState<HTMLImageElement | null>(null)
   const [boxes, setBoxes] = useState<Boxes>({})
   const [selected, setSelected] = useState<LayerId | null>(null)
@@ -19,26 +20,26 @@ export default function BackdropPage() {
   const update: Update = useCallback((patch) => setState((s) => ({ ...s, ...patch })), [])
   const updateLayer: UpdateLayer = useCallback((id, patch) => setState((s) => ({ ...s, [id]: { ...s[id], ...patch } })), [])
   const deselect = useCallback(() => setSelected(null), [])
+  // touching text on the canvas brings up its controls
+  const select = useCallback((id: LayerId | null) => { setSelected(id); if (id) setTab('Text') }, [])
 
   const load = useImagePaste(useCallback((next: HTMLImageElement) => setImage(next), []), setToast, latest)
   useEffect(() => { if (selected && !boxes[selected]) setSelected(null) }, [boxes, selected])
 
   return (
-    <main className="flex h-full flex-col overflow-auto lg:overflow-hidden"
+    <main className="studio h-full overflow-auto bg-zinc-50 text-zinc-900 dark:bg-black dark:text-zinc-100 lg:flex lg:flex-col lg:overflow-hidden"
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files[0]) }}>
       <Seo page="backdrop" />
-      <ToolShell title="Backdrop" onCopy={copy} onSave={save} toast={toast}>
-        <aside aria-label="Size and background" className={`${panel} order-2 lg:order-1`}><CanvasControls state={state} update={update} onReset={() => setState(initial)} /></aside>
-        <div className="order-1 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 lg:order-2">
+      <ToolShell title="Backdrop" onCopy={copy} onSave={save} toast={toast}
+        tabs={['Layout', 'Background', 'Content', 'Text']} tab={tab} onTab={setTab}
+        leftName="Size and background" left={<CanvasControls state={state} update={update} onReset={() => setState(initial)} />}
+        rightName="Screenshot and text" right={<LayerControls state={state} update={update} updateLayer={updateLayer} hasImage={!!image} onFile={load} onRemove={() => { latest.current++; setImage(null) }} />}
+        preview={<>
           <BackdropCanvas ref={canvas} state={state} image={image} onBoxes={setBoxes} onBackground={deselect}>
-            <TextLayers state={state} boxes={boxes} selected={selected} onSelect={setSelected} update={updateLayer} />
+            <TextLayers state={state} boxes={boxes} selected={selected} onSelect={select} update={updateLayer} />
           </BackdropCanvas>
-          <p className="text-xs text-muted">{state.width} × {state.height} px</p>
-        </div>
-        <aside aria-label="Screenshot and text" className={`${panel} order-3`}>
-          <LayerControls state={state} update={update} updateLayer={updateLayer} hasImage={!!image} onFile={load} onRemove={() => { latest.current++; setImage(null) }} />
-        </aside>
-      </ToolShell>
+          <p className="font-mono text-[11px] tabular-nums text-zinc-500 max-lg:hidden">{state.width} × {state.height}</p>
+        </>} />
     </main>
   )
 }

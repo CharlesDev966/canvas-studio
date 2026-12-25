@@ -4,6 +4,9 @@ import App from './App'
 import { autosave } from './save'
 import { importPending } from './tools/trace/openInStudio'
 import './index.css'
+import { initClickFx } from './clickfx'
+
+initClickFx()
 
 autosave()
   .catch((e) => console.warn('Saving is unavailable', e))

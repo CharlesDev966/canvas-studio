@@ -2,6 +2,7 @@ import paper from 'paper'
 import { facetItem } from './facet'
 import { pathOf, absolute } from './pen'
 import { useStore, Shape, Plane } from './store'
+import { cssFamily } from './googleFonts'
 import { paintAura, grainCanvas } from './aura'
 
 export const hasAura = (s: Shape) => !!s.aura && !!s.fill && !s.facet && ['rectangle', 'ellipse', 'path', 'pen', 'frame'].includes(s.type)
@@ -159,7 +160,7 @@ const ruler = document.createElement('canvas').getContext('2d')!
 
 // Laid out by hand so letter spacing also survives SVG export
 export function textItem(s: Shape): paper.Item {
-  const family = s.font ?? 'sans-serif', weight = s.weight ?? 400, size = s.size ?? 24, lead = size * (s.lineHeight ?? 1.2), gap = s.spacing ?? 0
+  const family = cssFamily(s.font ?? 'sans-serif'), weight = s.weight ?? 400, size = s.size ?? 24, lead = size * (s.lineHeight ?? 1.2), gap = s.spacing ?? 0
   ruler.font = `${weight} ${size}px ${family}`
   const at = (content: string, x: number, y: number) =>
     new paper.PointText({ point: [x, y], content, fontSize: size, fontFamily: family, fontWeight: weight, leading: lead })
@@ -204,7 +205,7 @@ export function makeFace(s: Shape): paper.Item {
   else if (s.type === 'ellipse') item = new paper.Path.Ellipse(box)
   else if (s.type === 'path') {
     item = new paper.CompoundPath(s.d!)
-    item.fillRule = 'evenodd'
+    item.fillRule = s.fillRule ?? 'evenodd'
     item.bounds = box
   } else if (s.type === 'pen' && s.nodes) {
     item = pathOf(absolute(s), s.closed)
@@ -301,6 +302,8 @@ export function artworkSVG() {
   if (!list.length) return null
   const group = new paper.Group(render(shapes, withKids(shapes, list.map((s) => s.id))))
   const b = group.strokeBounds
+  const rendered = withKids(shapes, list.map((s) => s.id))
+  const texts = shapes.filter((s) => s.type === 'text' && rendered.includes(s.id))
   const node = group.exportSVG({ precision: 2 }) as SVGElement
   group.remove()
   // inside a clipPath the winding rule is read from clip-rule, not fill-rule
@@ -311,5 +314,5 @@ export function artworkSVG() {
   // with gradients or clips Paper wraps the art in a second <svg>, which would cut it off at 0..width
   const inner = (node.nodeName === 'svg' ? Array.from(node.childNodes) : [node]).map((c) => new XMLSerializer().serializeToString(c)).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${inner}</svg>`
-  return { svg, x: b.x, y: b.y, width: b.width, height: b.height }
+  return { svg, texts, x: b.x, y: b.y, width: b.width, height: b.height }
 }

@@ -7,6 +7,10 @@ import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
 import FxPanel from './FxPanel'
+import { canOutline, textToPath } from './fontTools'
+import { restoreGoogleFonts, weightName } from './googleFonts'
+
+restoreGoogleFonts()
 import AuraFields from './components/AuraFields'
 import { defaultAura } from './aura'
 import ExportModal from './ExportModal'
@@ -126,6 +130,8 @@ function FacetSection({ s }: { s: Shape }) {
 
 function Properties() {
   const fonts = useLibrary((l) => l.fonts)
+  const google = useLibrary((l) => l.google)
+  const [outlining, setOutlining] = useState('')
   const { shapes, selected, edit } = useStore()
   const [exporting, setExporting] = useState(false)
   const s = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
@@ -206,13 +212,22 @@ function Properties() {
             </label>
           )}
           {s.type === 'text' && <div className="flex gap-2">
-            <select aria-label="Font" className={field} value={s.font ?? 'sans-serif'} onChange={(e) => set({ font: e.target.value })}>
-              {['sans-serif', 'serif', 'monospace', 'cursive', ...fonts.map((f) => f.name)].map((f) => <option key={f}>{f}</option>)}
+            <select aria-label="Font" className={field} value={s.font ?? 'sans-serif'} onChange={(e) => {
+              const font = e.target.value, weights = google.find((f) => f.family === font)?.weights, weight = s.weight ?? 400
+              set({ font, ...(weights && { weight: weights.reduce((a, b) => (Math.abs(b - weight) < Math.abs(a - weight) ? b : a)) }) })
+            }}>
+              {['sans-serif', 'serif', 'monospace', 'cursive', ...fonts.map((f) => f.name), ...google.map((f) => f.family)].map((f) => <option key={f}>{f}</option>)}
             </select>
             <select aria-label="Weight" className={field} value={s.weight ?? 400} onChange={(e) => set({ weight: Number(e.target.value) })}>
-              <option value={300}>Light</option><option value={400}>Regular</option><option value={900}>Black</option><option value={700}>Bold</option>
+              {(google.find((f) => f.family === s.font)?.weights ?? [300, 400, 700, 900]).map((w) => <option key={w} value={w}>{weightName(w)}</option>)}
             </select>
           </div>}
+          {s.type === 'text' && <>
+            <button className="w-full rounded-xl bg-bg py-2 disabled:opacity-40" disabled={!canOutline(s.font) || outlining === 'busy'}
+              onClick={() => { setOutlining('busy'); textToPath(s).then(() => setOutlining(''), (e: Error) => setOutlining(e.message)) }}>Convert text to paths</button>
+            {!canOutline(s.font) && <p className="text-muted">Pick an imported or Google font to convert.</p>}
+            {outlining && outlining !== 'busy' && <p role="alert">{outlining}</p>}
+          </>}
           {s.type === 'text' && <div className="grid grid-cols-2 gap-2">
             <NumberField label="Font size" value={s.size ?? 24} min={4} onCommit={(size) => set({ size })} />
             <label className="block text-muted">Alignment

@@ -22,6 +22,29 @@ function noise(width: number, height: number) {
   return full
 }
 
+const family = '"One UI Sans", Inter, system-ui, sans-serif'
+const ruler = document.createElement('canvas').getContext('2d')!
+const measurer = (size: number, weight: number) => {
+  const font = `${weight} ${size}px ${family}`
+  return (text: string) => { ruler.font = font; return ruler.measureText(text).width }
+}
+
+// Sizes the headline block, shrinking everything together if it would not fit.
+function layout(s: BackdropState, maxWidth: number, maxHeight: number) {
+  const heads = s.text.trim() ? s.text.replace(/\s+$/, '').split('\n') : []
+  const subs = s.subtitle.trim() ? [s.subtitle.trim()] : []
+  if (!heads.length && !subs.length) return null
+  const subSize = Math.max(12, s.textSize * 0.45)
+  const lines = [
+    ...heads.map((content, i) => ({ content, size: s.textSize, weight: s.weight as number, advance: s.textSize * (subs.length && i === heads.length - 1 ? 1.4 : 1.2) })),
+    ...subs.map((content) => ({ content, size: subSize, weight: 500, advance: subSize * 1.5 }))
+  ]
+  const widest = Math.max(...lines.map((l) => measurer(l.size, l.weight)(l.content) + s.spacing * l.size * (Array.from(l.content).length - 1)))
+  const total = lines.reduce((sum, l) => sum + l.advance, 0)
+  const fit = Math.min(1, maxWidth / widest, maxHeight / total)
+  return { lines: lines.map((l) => ({ ...l, size: l.size * fit, advance: l.advance * fit })), height: total * fit }
+}
+
 function draw(scope: paper.PaperScope, s: BackdropState, image: HTMLImageElement | null, grain: HTMLCanvasElement) {
   scope.activate()
   scope.project.activeLayer.removeChildren()
@@ -60,17 +83,26 @@ function draw(scope: paper.PaperScope, s: BackdropState, image: HTMLImageElement
     layer.opacity = s.grain / 100
   }
 
-  // headline reserves room above the screenshot
-  const head = s.textKind === 'headline' && s.text ? s.textSize * 1.8 : 0
   const ink = new scope.Color(s.textColor === 'white' ? '#ffffff' : '#141416')
+  const margin = Math.min(w, h) * 0.04
+  const badgeSize = Math.max(11, Math.min(w, h) * 0.022)
+  const badgeRoom = s.badge ? badgeSize * 2 + margin * 0.5 : 0
+
+  // headline and subtitle are measured first, so the screenshot can make room for them
+  const block = s.textKind === 'headline' ? layout(s, w - margin * 2, h * 0.55) : null
+  const gap = margin * 1.5
+  let blockTop = (h - (block?.height ?? 0)) / 2
+  let head = 0, foot = 0
+  if (block && s.position === 'top') { blockTop = gap; head = gap + block.height }
+  if (block && s.position === 'bottom') { blockTop = h - gap - badgeRoom - block.height; foot = h - blockTop }
 
   if (image) {
-    const boxW = (w * s.scale) / 100, boxH = ((h - head) * s.scale) / 100
+    const boxW = (w * s.scale) / 100, boxH = ((h - head - foot) * s.scale) / 100
     const mac = s.frame === 'mac-dark' || s.frame === 'mac-light'
     const barRatio = mac ? 0.045 : 0 // bar height relative to card width
     const cardW = Math.min(boxW, boxH / (image.naturalHeight / image.naturalWidth + barRatio))
     const bar = cardW * barRatio, imageH = (cardW * image.naturalHeight) / image.naturalWidth
-    const card = new scope.Rectangle((w - cardW) / 2, head + (h - head - imageH - bar) / 2, cardW, imageH + bar)
+    const card = new scope.Rectangle((w - cardW) / 2, head + (h - head - foot - imageH - bar) / 2, cardW, imageH + bar)
     const radius = new scope.Size(s.radius, s.radius)
 
     if (s.shadow > 0) {
@@ -106,17 +138,56 @@ function draw(scope: paper.PaperScope, s: BackdropState, image: HTMLImageElement
     }
   }
 
-  if (s.textKind !== 'off' && s.text) {
-    const mark = s.textKind === 'watermark', margin = Math.min(w, h) * 0.04
-    const text = new scope.PointText({
-      point: mark ? [w - margin, h - margin] : [w / 2, image ? head * 0.72 : h / 2],
-      content: s.text, justification: mark ? 'right' : 'center',
-      fontFamily: 'Inter, system-ui, sans-serif', fontWeight: mark ? 500 : 700, fontSize: s.textSize
+  const shade = (item: paper.Item, size: number) => {
+    if (s.textShadow === 'none') return
+    const strong = s.textShadow === 'strong'
+    // dark text gets a light halo instead of a dark shadow
+    item.shadowColor = s.textColor === 'white' ? new scope.Color(0, 0, 0, strong ? 0.75 : 0.4) : new scope.Color(1, 1, 1, strong ? 0.9 : 0.55)
+    item.shadowBlur = size * (strong ? 0.3 : 0.2)
+    item.shadowOffset = new scope.Point(0, size * (strong ? 0.08 : 0.04))
+  }
+  // Writes one line. Letter spacing places characters one by one, from measured prefixes so kerning holds.
+  const write = (content: string, size: number, weight: number, x: number, y: number, align: 'center' | 'right') => {
+    const measure = measurer(size, weight)
+    const extra = s.spacing * size
+    const chars = Array.from(content)
+    const total = measure(content) + extra * Math.max(0, chars.length - 1)
+    const left = align === 'center' ? x - total / 2 : x - total
+    const pieces = s.spacing ? chars.map((c, i) => [c, left + measure(chars.slice(0, i).join('')) + extra * i] as const) : [[content, left] as const]
+    pieces.forEach(([piece, px]) => {
+      const text = new scope.PointText({ point: [px, y], content: piece, fontFamily: family, fontWeight: weight, fontSize: size })
+      text.fillColor = ink
+      shade(text, size)
     })
-    text.fillColor = ink
-    text.opacity = mark ? 0.8 : 1
-    const max = w - margin * 2
-    if (text.bounds.width > max) text.scale(max / text.bounds.width, text.point) // never run off the canvas
+  }
+
+  if (block) {
+    let y = blockTop
+    block.lines.forEach((line) => {
+      if (line.content) write(line.content, line.size, line.weight, w / 2, y + line.size * 0.95, 'center')
+      y += line.advance
+    })
+  }
+  if (s.textKind === 'watermark' && s.text) {
+    const content = s.text.replace(/\n/g, ' ')
+    const measure = measurer(s.textSize, s.weight)
+    const width = measure(content) + s.spacing * s.textSize * (Array.from(content).length - 1)
+    const size = s.textSize * Math.min(1, (w - margin * 2) / width)
+    write(content, size, s.weight, w - margin, h - margin - badgeRoom, 'right')
+  }
+
+  if (s.badge) {
+    const label = 'Made with Cloudie', height = badgeSize * 2
+    const width = measurer(badgeSize, 600)(label) + badgeSize * 1.8
+    const pill = new scope.Path.Rectangle(
+      new scope.Rectangle(w - margin - width, h - margin - height, width, height), new scope.Size(height / 2, height / 2))
+    pill.fillColor = new scope.Color('#000000')
+    const text = new scope.PointText({
+      point: [w - margin - width / 2, h - margin - height / 2 + badgeSize * 0.35], content: label,
+      justification: 'center', fontFamily: family, fontWeight: 600, fontSize: badgeSize
+    })
+    text.fillColor = new scope.Color('#ffffff')
+    new scope.Group([pill, text]).opacity = 0.55
   }
   scope.view.update()
 }

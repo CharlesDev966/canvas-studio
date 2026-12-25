@@ -57,11 +57,23 @@ export default function BackdropPage() {
     try {
       // the blob is passed as a promise so Safari still treats this as part of the click
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvas.current!.toBlob() })])
-      setToast('Copied!')
+      setToast('Copied PNG to clipboard!')
     } catch {
       setToast('Copying is not available here. Use Export PNG.')
     }
   }
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat) return
+      const key = e.key.toLowerCase()
+      if (key === 's') { e.preventDefault(); save() }
+      // leave normal copying alone while typing or with text selected
+      const typing = (e.target as HTMLElement).closest?.('textarea, input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file])')
+      if (key === 'c' && !typing && !window.getSelection()?.toString()) { e.preventDefault(); copy() }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [])
   const toggleTheme = () => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }
   const top = 'rounded-2xl px-3 py-2'
 
@@ -77,7 +89,7 @@ export default function BackdropPage() {
         <button className={`${top} bg-accent text-white`} onClick={save}>Export PNG</button>
       </header>
       <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row">
-        <aside aria-label="Size and background" className={`${panel} order-2 lg:order-1`}><CanvasControls state={state} update={update} /></aside>
+        <aside aria-label="Size and background" className={`${panel} order-2 lg:order-1`}><CanvasControls state={state} update={update} onReset={() => setState(initial)} /></aside>
         <div className="order-1 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 lg:order-2">
           <BackdropCanvas ref={canvas} state={state} image={image} />
           <p className="text-xs text-muted">{state.width} × {state.height} px</p>

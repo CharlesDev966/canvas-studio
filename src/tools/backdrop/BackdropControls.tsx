@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { presets, ratios, type BackdropState } from './types'
+import { presets, randomLook, ratios, type BackdropState } from './types'
 
 export type Update = (patch: Partial<BackdropState>) => void
 interface Props { state: BackdropState; update: Update }
@@ -18,6 +18,17 @@ function Choices<T extends string>({ options, value, onPick }: { options: [T, st
   return (
     <div className="grid grid-cols-2 gap-1">
       {options.map(([id, label]) => <button key={id} aria-pressed={value === id} className={pill(value === id)} onClick={() => onPick(id)}>{label}</button>)}
+    </div>
+  )
+}
+
+function Row<T extends string | number>({ label, options, value, onPick }: { label: string; options: [T, string][]; value: T; onPick: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label}>
+      <p className="mb-1 text-muted">{label}</p>
+      <div className="flex gap-1">
+        {options.map(([id, name]) => <button key={id} aria-pressed={value === id} className={`flex-1 ${pill(value === id)}`} onClick={() => onPick(id)}>{name}</button>)}
+      </div>
     </div>
   )
 }
@@ -48,8 +59,21 @@ function Dimension({ label, value, onCommit }: { label: string; value: number; o
   )
 }
 
-export function CanvasControls({ state, update }: Props) {
+const Dice = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
+    <path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" strokeWidth="2.8" strokeLinecap="round" />
+  </svg>
+)
+
+export function CanvasControls({ state, update, onReset }: Props & { onReset: () => void }) {
   return <>
+    <div className="flex gap-2">
+      <button className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent py-2 text-white" onClick={() => update(randomLook(state.mode))}>
+        <Dice /> Randomize
+      </button>
+      <button className="rounded-xl bg-bg px-4 py-2" onClick={onReset}>Reset</button>
+    </div>
     <Section title="Size">
       <div className="grid grid-cols-2 gap-1">
         {ratios.map(([name, ratio, width, height]) => {
@@ -121,10 +145,25 @@ export function LayerControls({ state, update, hasImage, onFile, onRemove }: Pro
         ))}
       </div>
       {state.textKind !== 'off' && <>
-        <input aria-label="Text" className={field} value={state.text} onChange={(e) => update({ text: e.target.value })} />
+        {state.textKind === 'headline' ? <>
+          <textarea aria-label="Headline" rows={2} className={`${field} resize-none`} value={state.text} placeholder="Headline" onChange={(e) => update({ text: e.target.value })} />
+          <input aria-label="Subtitle" className={field} value={state.subtitle} placeholder="Subtitle (optional)" onChange={(e) => update({ subtitle: e.target.value })} />
+        </> : <input aria-label="Watermark text" className={field} value={state.text} onChange={(e) => update({ text: e.target.value })} />}
         <Choices value={state.textColor} onPick={(textColor) => update({ textColor })} options={[['white', 'White'], ['dark', 'Dark']]} />
         <Slider label="Font size" value={state.textSize} min={16} max={160} unit="px" onChange={(textSize) => update({ textSize })} />
+        <Row label="Weight" value={state.weight} onPick={(weight) => update({ weight })} options={[[500, 'Medium'], [700, 'Bold'], [800, 'ExtraBold']]} />
+        <Row label="Letter spacing" value={state.spacing} onPick={(spacing) => update({ spacing })} options={[[-0.03, 'Tight'], [0, 'Normal'], [0.08, 'Wide']]} />
+        <Row label="Text shadow" value={state.textShadow} onPick={(textShadow) => update({ textShadow })} options={[['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']]} />
+        {state.textKind === 'headline' &&
+          <Row label="Position" value={state.position} onPick={(position) => update({ position })} options={[['top', 'Top'], ['center', 'Center'], ['bottom', 'Bottom']]} />}
       </>}
+    </Section>
+    <Section title="Export">
+      <label className="flex cursor-pointer items-center justify-between gap-2">
+        Show “Made with Cloudie” watermark
+        <input type="checkbox" role="switch" checked={state.badge} onChange={(e) => update({ badge: e.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
+      </label>
+      <p className="text-xs text-muted">Ctrl/⌘ + C copies the image. Ctrl/⌘ + S downloads it.</p>
     </Section>
   </>
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Seo from './Seo'
 import Canvas from './Canvas'
@@ -389,10 +389,23 @@ export default function Studio() {
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex max-w-[94vw] flex-nowrap gap-1 overflow-x-auto rounded-3xl border border-line bg-panel px-2 py-2 shadow-xl shadow-black/10">
           {tools.map(([id, label, key]) => (
-            <button key={id} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
-              className={`shrink-0 whitespace-nowrap rounded-2xl p-3 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
-              <Icon name={id} />
-            </button>
+            <Fragment key={id}>
+              <button title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
+                className={`shrink-0 whitespace-nowrap rounded-2xl p-3 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
+                <Icon name={id} />
+              </button>
+              {/* second in the row, so it is on screen on narrow phones */}
+              {id === 'select' && (
+                <label title="Import image" className="shrink-0 cursor-pointer rounded-2xl p-3 ring-accent focus-within:ring-2 hover:bg-bg">
+                  <Icon name="image" />
+                  <input type="file" accept="image/*" multiple aria-label="Import image" className="sr-only"
+                    onChange={(e) => {
+                      window.dispatchEvent(new CustomEvent('canvas-import', { detail: Array.from(e.target.files ?? []) }))
+                      e.target.value = ''
+                    }} />
+                </label>
+              )}
+            </Fragment>
           ))}
         </div>
       </div>

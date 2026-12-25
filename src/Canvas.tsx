@@ -816,10 +816,8 @@ export default function Canvas() {
     canvas.addEventListener('gesturestart', noGesture)
     window.addEventListener('canvas-zoom', onZoom)
     const dragover = (e: DragEvent) => e.preventDefault()
-    const drop = (e: DragEvent) => {
-      e.preventDefault()
-      const at = view.viewToProject(local(e))
-      Array.from(e.dataTransfer?.files ?? []).filter((f) => /^image\/(png|jpeg|svg\+xml)$/.test(f.type)).forEach((file, i) => {
+    const addImages = (list: File[], at: paper.Point) => {
+      list.filter((f) => f.type.startsWith('image/')).forEach((file, i) => {
         const reader = new FileReader()
         reader.onload = () => {
           const img = new Image()
@@ -839,6 +837,13 @@ export default function Canvas() {
         reader.readAsDataURL(file)
       })
     }
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      addImages(Array.from(e.dataTransfer?.files ?? []), view.viewToProject(local(e)))
+    }
+    // the Import button places pictures in the middle of what is on screen
+    const onImport = (e: Event) => addImages((e as CustomEvent<File[]>).detail, view.center)
+    window.addEventListener('canvas-import', onImport)
     canvas.addEventListener('dragover', dragover)
     canvas.addEventListener('drop', drop)
 
@@ -868,6 +873,7 @@ export default function Canvas() {
       window.removeEventListener('canvas-reveal', reveal)
       canvas.removeEventListener('dragover', dragover)
       canvas.removeEventListener('drop', drop)
+      window.removeEventListener('canvas-import', onImport)
       canvas.removeEventListener('pointerdown', touchDown)
       canvas.removeEventListener('pointermove', touchMove)
       canvas.removeEventListener('pointerup', touchUp)

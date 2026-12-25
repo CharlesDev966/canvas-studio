@@ -32,7 +32,9 @@ const staticPages = () => prerender({
   routes: pages,
   renderer: '@prerenderer/renderer-puppeteer',
   rendererOptions: {
-    renderAfterElementExists: 'meta[name="description"]',
+    // Not renderAfterElementExists: it can fail with "Promise was collected" on slower machines
+    renderAfterDocumentEvent: 'prerender-ready',
+    timeout: 90000,
     inject: { prerender: true },
     headless: true,
     // Ubuntu-based systems block Chrome's sandbox; only our own build is loaded here

@@ -17,6 +17,11 @@ export const routes = {
     path: '/bento', name: 'Bento Grid',
     title: 'Bento Grid Generator: stats and screenshots in one image | Cloudie',
     description: 'Build bento grid graphics with stats, screenshots and feature tiles, then export a high-resolution PNG.'
+  },
+  trace: {
+    path: '/vector-trace', name: 'Vector Trace',
+    title: 'Vector Trace: free image to SVG converter | Cloudie',
+    description: 'Turn PNG, JPG and WebP images into clean, editable SVG in your browser. Trace logos, line art and flat color, then export or edit.'
   }
 } as const
 

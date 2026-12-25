@@ -6,7 +6,8 @@ import { routes, type RouteKey } from './routes.meta'
 const pages: Record<RouteKey, ComponentType> = {
   studio: Studio,
   backdrop: lazy(() => import('./pages/BackdropPage')),
-  bento: lazy(() => import('./pages/BentoPage'))
+  bento: lazy(() => import('./pages/BentoPage')),
+  trace: lazy(() => import('./pages/VectorTracePage'))
 }
 
 export default function App() {

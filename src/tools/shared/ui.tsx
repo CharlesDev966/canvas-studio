@@ -83,10 +83,11 @@ export function BackgroundFields({ state, update }: { state: Background; update:
 interface ShellProps {
   title: string; onCopy: () => void; onSave: () => void; toast: string
   tabs: string[]; tab: string; onTab: (tab: string) => void
+  copyName?: string; saveName?: string
   preview: ReactNode; left: ReactNode; right: ReactNode; leftName: string; rightName: string
 }
 
-export function ToolShell({ title, onCopy, onSave, toast, tabs, tab, onTab, preview, left, right, leftName, rightName }: ShellProps) {
+export function ToolShell({ title, onCopy, onSave, toast, tabs, tab, onTab, preview, left, right, leftName, rightName, copyName = 'Copy image', saveName = 'PNG' }: ShellProps) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   const toggle = () => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }
   return (
@@ -100,8 +101,8 @@ export function ToolShell({ title, onCopy, onSave, toast, tabs, tab, onTab, prev
         <button className={`${button} w-8 !px-0`} aria-label={dark ? 'Light mode' : 'Dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={toggle}>
           {dark ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
         </button>
-        <button className={button} aria-label="Copy image" title="Copy image (Ctrl/⌘ + C)" onClick={onCopy}><Copy size={15} aria-hidden /><span className="max-sm:hidden">Copy</span></button>
-        <button className={primary} aria-label="Export PNG" title="Export PNG (Ctrl/⌘ + S)" onClick={onSave}><Download size={15} aria-hidden />Export</button>
+        <button className={button} aria-label={copyName} title={copyName} onClick={onCopy}><Copy size={15} aria-hidden /><span className="max-sm:hidden">Copy</span></button>
+        <button className={primary} aria-label={`Export ${saveName}`} title={`Export ${saveName}`} onClick={onSave}><Download size={15} aria-hidden />Export</button>
       </header>
       <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:gap-3 lg:p-3">
         {/* phones: the preview and tabs stay put while the controls scroll underneath */}

@@ -2,10 +2,13 @@ import { createRoot } from 'react-dom/client'
 import { HelmetProvider } from 'react-helmet-async'
 import App from './App'
 import { autosave } from './save'
+import { importPending } from './tools/trace/openInStudio'
 import './index.css'
 
 autosave()
   .catch((e) => console.warn('Saving is unavailable', e))
+  .then(importPending)
+  .catch((e) => console.warn('Could not import the trace', e))
   .finally(() => createRoot(document.getElementById('root')!).render(<HelmetProvider><App /></HelmetProvider>))
 
 // tell the pre-render pass once the page has its content and SEO tags

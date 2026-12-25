@@ -336,7 +336,7 @@ export default function Studio() {
       <h1 className="sr-only">Cloudie vector design studio</h1>
       <p className="sr-only">Draw shapes, add print effects and export PNG, SVG, GIF or stickers in your browser.</p>
       <div className="absolute right-3 top-3 z-10 hidden gap-2 xl:flex">
-        {([['/backdrop', 'Backdrop'], ['/bento', 'Bento Grid']] as const).map(([to, name]) => (
+        {([['/backdrop', 'Backdrop'], ['/bento', 'Bento Grid'], ['/vector-trace', 'Trace']] as const).map(([to, name]) => (
           <Link key={to} to={to} className="rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10">{name}</Link>
         ))}
       </div>
@@ -388,7 +388,7 @@ export default function Studio() {
           ))}
           <Library />
           <h2 className="mb-1 mt-4 font-semibold">Tools</h2>
-          {([['/backdrop', 'Backdrop', 'Frame screenshots on gradients'], ['/bento', 'Bento Grid', 'Stats and images in one graphic']] as const).map(([to, name, about]) => (
+          {([['/backdrop', 'Backdrop', 'Frame screenshots on gradients'], ['/bento', 'Bento Grid', 'Stats and images in one graphic'], ['/vector-trace', 'Vector Trace', 'Turn images into editable SVG']] as const).map(([to, name, about]) => (
             <Link key={to} to={to} className="mb-2 block rounded-2xl bg-bg px-3 py-2">{name}<span className="block text-xs text-muted">{about}</span></Link>
           ))}
         </nav>

@@ -1,3 +1,4 @@
+import LayersPanel from './LayersPanel'
 import AutoOutline from './AutoOutline'
 import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -393,28 +394,8 @@ export default function Studio() {
       </div>
       {open && <div aria-hidden className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => { setOpen(false); setProps(false) }} />}
       {open && (
-        <nav className={`${sheet} max-h-[55vh] p-2 md:left-3 md:right-auto md:w-60`}>
-          <h2 className="p-2 text-base font-semibold">Layers</h2>
-          {!shapes.length && <p className="px-2 text-muted">Draw a shape to add a layer.</p>}
-          {[...shapes].reverse().map((s) => (
-            <div key={s.id} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', s.id)}
-              onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); reorder(e.dataTransfer.getData('text/plain'), s.id) }}
-              className={`flex items-center rounded-2xl ${selected.includes(s.id) ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
-              <button className={`min-w-0 flex-1 truncate px-3 py-2 text-left ${s.hidden ? 'opacity-40' : ''}`}
-                onClick={(e) => !s.locked && select(!e.shiftKey ? [s.id] : selected.includes(s.id) ? selected.filter((i) => i !== s.id) : [...selected, s.id])}>
-                {s.name}
-              </button>
-              {([['▲', 'Move up', () => shift([s.id], 1)], ['▼', 'Move down', () => shift([s.id], -1)],
-                [<span className={s.locked ? '' : 'opacity-60'}><Icon name={s.locked ? 'lock' : 'unlock'} size={14} /></span>, s.locked ? 'Unlock' : 'Lock', () => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, locked: !i.locked } : i))); select(selected.filter((i) => i !== s.id)) }],
-                ['✕', 'Delete', () => { edit((all) => all.filter((i) => i.id !== s.id)); select(selected.filter((i) => i !== s.id)) }]] as [ReactNode, string, () => void][]).map(([icon, label, run]) => (
-                <button key={label} className="grid place-items-center px-1 py-2 text-xs" aria-label={`${label} ${s.name}`} title={label} onClick={run}>{icon}</button>
-              ))}
-              <button className="px-2 py-2 text-xs" aria-label={`${s.hidden ? 'Show' : 'Hide'} ${s.name}`}
-                onClick={() => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, hidden: !i.hidden } : i))); select(selected.filter((i) => i !== s.id)) }}>
-                {s.hidden ? 'Show' : 'Hide'}
-              </button>
-            </div>
-          ))}
+        <nav className={`${sheet} max-h-[55vh] p-2 md:left-3 md:right-auto md:w-64`}>
+          <LayersPanel shift={shift} reorder={reorder} />
           <Library />
           <h2 className="mb-1 mt-4 font-semibold">Tools</h2>
           <button onClick={() => setPaint3d(true)} className="mb-2 block w-full rounded-2xl bg-bg px-3 py-2 text-left">3D Paint<span className="block text-xs text-muted">Render 3D models onto the canvas</span></button>

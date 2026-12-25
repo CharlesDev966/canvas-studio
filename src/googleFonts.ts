@@ -22,7 +22,7 @@ export function parseFontInput(input: string): Wanted[] {
   const specimen = url.pathname.match(/\/specimen\/([^/]+)/)?.[1]
   if (specimen) return [{ family: decodeURIComponent(specimen.replace(/\+/g, ' ')) }]
   // the old /css API separates families with "|" and weights with ","
-  const families = url.searchParams.getAll('family').flatMap((v) => v.split('|')).filter(Boolean).map((v) => {
+  const families = [...url.searchParams.getAll('family'), ...url.searchParams.getAll('selection.family')].flatMap((v) => v.split('|')).filter(Boolean).map((v) => {
     const [family, spec = ''] = v.split(':')
     const weights = (spec.includes('@') ? spec.split('@')[1].split(';').map((t) => t.split(',').at(-1)!) : spec.split(','))
       .map(Number).filter((n) => ALL.includes(n))

@@ -1,3 +1,4 @@
+import AutoOutline from './AutoOutline'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Seo from './Seo'
@@ -404,6 +405,7 @@ export default function Studio() {
           onClick={() => useView.setState({ wheel: wheel === 'zoom' ? 'scroll' : 'zoom' })}><Icon name="mouse" /></button>
       </div>
       <NodeBar />
+      <AutoOutline />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex max-w-[94vw] flex-nowrap gap-1 overflow-x-auto rounded-3xl border border-line bg-panel px-2 py-2 shadow-xl shadow-black/10">
           {tools.map(([id, label, key]) => (

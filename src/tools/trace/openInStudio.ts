@@ -1,6 +1,6 @@
 import paper from 'paper'
 import { useStore, type Shape } from '../../store'
-import { useBoard, sizes } from '../../board'
+import { useBoard } from '../../board'
 
 export const KEY = 'cloudie:import'
 
@@ -21,7 +21,7 @@ export function importPending() {
   walk(scope.project.importSVG(svg, { insert: false, expandShapes: true }))
   if (found.length) {
     const all = found.reduce((box, item) => box.unite(item.bounds), found[0].bounds)
-    const [, w, h] = sizes[useBoard.getState().size]
+    const { w, h } = useBoard.getState()
     const k = Math.min((w * 0.8) / all.width, (h * 0.8) / all.height)
     const group = crypto.randomUUID()
     const shapes: Shape[] = found.map((item, i) => ({

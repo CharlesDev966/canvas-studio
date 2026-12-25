@@ -1,5 +1,5 @@
 import { useStore, Shape } from './store'
-import { useBoard, sizes } from './board'
+import { useBoard } from './board'
 import { useLibrary, importFont } from './library'
 import { toNodes, fit } from './pen'
 import { owners } from './geometry'
@@ -11,12 +11,16 @@ const change = (id: string, patch: Partial<Shape>, key?: string) => useStore.get
 
 export function ObjectTools({ s }: { s: Shape }) {
   const { tool, setTool, shapes, edit } = useStore()
-  const size = useBoard((b) => b.size)
+  const { w: width, h: height } = useBoard()
+  const [busy, setBusy] = useState(false)
   const [tolerance, setTolerance] = useState(40)
   // always starts from the original, so the strength can be retried
   const cut = async () => {
     const original = s.original ?? s.image!
-    change(s.id, { original, image: await removeBackground(original, tolerance) })
+    setBusy(true)
+    try { change(s.id, { original, image: await removeBackground(original, tolerance) }) }
+    catch { alert('Could not remove the background.') }
+    finally { setBusy(false) }
   }
   const nodes = toNodes(s)
   const slider = (label: string, value: number, min: number, max: number, patch: (n: number) => Partial<Shape>) => (
@@ -25,7 +29,7 @@ export function ObjectTools({ s }: { s: Shape }) {
     </label>
   )
   const background = () => {
-    const frame = owners(shapes).get(s.id), [, width, height] = sizes[size]
+    const frame = owners(shapes).get(s.id)
     const page = frame ?? { x: 0, y: 0, width, height }
     const next = { ...s, x: page.x, y: page.y, width: page.width, height: page.height, rotation: 0, radius: 0, locked: true }
     edit((all) => [next, ...all.filter((i) => i.id !== s.id)])
@@ -41,7 +45,7 @@ export function ObjectTools({ s }: { s: Shape }) {
         <label className="block text-muted">Strength: {tolerance}
           <input type="range" className="w-full" min={5} max={150} value={tolerance} onChange={(e) => setTolerance(e.target.valueAsNumber)} />
         </label>
-        <button className={btn} onClick={cut}>Remove background</button>
+        <button className={btn} disabled={busy} onClick={cut}>{busy ? 'Removing…' : 'Remove background'}</button>
         {s.original && <button className={btn} onClick={() => change(s.id, { image: s.original, original: undefined })}>Restore background</button>}
       </>}
       <h3 className="font-semibold">Effects</h3>

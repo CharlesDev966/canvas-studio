@@ -36,7 +36,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
 
   const png = async (scale: number) => {
     setBusy(true); setError('')
-    try { download(await renderPNG(art!, scale), `canvas@${scale}x.png`) }
+    try { download(await renderPNG(art!, scale), `${art!.name ?? 'canvas'}@${scale}x.png`) }
     catch { setError('PNG export failed. Try a smaller scale.') }
     setBusy(false)
   }
@@ -47,7 +47,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       className="w-72 rounded-3xl border border-line bg-panel p-4 text-fg shadow-xl backdrop:bg-black/50">
       <h2 id="export-title" className="mb-3 text-base font-semibold">Export</h2>
       {!art ? <p className="text-muted">Nothing visible to export.</p> : <>
-        <button className={button} onClick={() => download(new Blob([art.svg], { type: 'image/svg+xml' }), 'canvas.svg')}>Download SVG</button>
+        <button className={button} onClick={() => download(new Blob([art.svg], { type: 'image/svg+xml' }), `${art.name ?? 'canvas'}.svg`)}>Download SVG</button>
         <p className="mb-4 mt-1 text-muted">Vector, without print effects.</p>
         <div className="space-y-2">
           {[1, 2, 3].map((scale) => {

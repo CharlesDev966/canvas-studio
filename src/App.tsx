@@ -5,11 +5,13 @@ import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps } from './geometry'
 import FxPanel from './FxPanel'
 import ExportModal from './ExportModal'
+import { GradientSection, TextSection } from './StylePanels'
+import { framePresets, withGroups } from './ops'
 
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
-  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['text', 'Text', 'T'], ['facet', 'Facet', 'F']
+  ['select', 'Select', 'V'], ['frame', 'Frame', 'A'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['text', 'Text', 'T'], ['facet', 'Facet', 'F']
 ]
 
 function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit: (n: number) => void }) {
@@ -104,7 +106,7 @@ function Properties() {
   const { shapes, selected, edit } = useStore()
   const [exporting, setExporting] = useState(false)
   const s = selected.length === 1 ? shapes.find((i) => i.id === selected[0]) : undefined
-  const operands = shapes.filter((i) => selected.includes(i.id) && !i.hidden && i.type !== 'text').length
+  const operands = shapes.filter((i) => selected.includes(i.id) && !i.hidden && i.type !== 'text' && i.type !== 'frame').length
   const set = (patch: Partial<Shape>) => s && edit((all) => all.map((i) => (i.id === s.id ? { ...i, ...patch } : i)), s.id + Object.keys(patch))
   return (
     <aside className={`${card} right-3 top-16 bottom-24 w-60 overflow-auto p-4`}>
@@ -116,18 +118,19 @@ function Properties() {
             <NumberField label="Y" value={s.y} onCommit={(y) => set({ y })} />
             <NumberField label="Width" value={s.width} min={1} onCommit={(width) => set({ width })} />
             <NumberField label="Height" value={s.height} min={1} onCommit={(height) => set({ height })} />
-            <NumberField label="Rotation" value={s.rotation} onCommit={(rotation) => set({ rotation })} />
+            {s.type !== 'frame' && <NumberField label="Rotation" value={s.rotation} onCommit={(rotation) => set({ rotation })} />}
             <NumberField label="Stroke width" value={s.strokeWidth} min={0} onCommit={(strokeWidth) => set({ strokeWidth })} />
           </div>
-          <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
-          <ColorField label="Stroke" value={s.stroke} onChange={(stroke) => set({ stroke })} />
-          {s.type === 'text' && (
-            <label className="block text-muted">Content
-              <input className={`${field} mt-1 text-fg`} value={s.text} onChange={(e) => set({ text: e.target.value })} />
-            </label>
+          {(s.type === 'rectangle' || s.type === 'image') && !s.facet && (
+            <NumberField label="Corner radius" value={s.radius ?? 0} min={0} onCommit={(radius) => set({ radius })} />
           )}
-          {s.type !== 'text' && <FacetSection s={s} />}
-          <IsoSection s={s} set={set} />
+          {!s.gradient && <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />}
+          {!s.facet && s.type !== 'pen' && <GradientSection s={s} set={set} />}
+          <ColorField label="Stroke" value={s.stroke} onChange={(stroke) => set({ stroke })} />
+          {s.type === 'text' && <TextSection s={s} set={set} />}
+          {s.image && <button className="w-full rounded-xl bg-bg py-2" onClick={() => set({ image: undefined, ...(s.type === 'image' && { type: 'rectangle', fill: '#b9bbc2' }) })}>Remove image</button>}
+          {s.type !== 'text' && s.type !== 'frame' && !s.image && <FacetSection s={s} />}
+          {s.type !== 'frame' && <IsoSection s={s} set={set} />}
         </div>
       )}
       <h3 className="mb-2 mt-4 font-semibold">Boolean</h3>
@@ -137,7 +140,7 @@ function Properties() {
         ))}
       </div>
       <button disabled={!shapes.some((i) => !i.hidden)} onClick={() => setExporting(true)} className="mt-4 w-full rounded-xl bg-accent px-3 py-2 text-white disabled:opacity-40">
-        Export {selected.length ? 'selection' : 'all'}…
+        Export {s?.type === 'frame' ? 'frame' : selected.length ? 'selection' : 'all'}…
       </button>
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       <FxPanel />
@@ -167,13 +170,13 @@ export default function App() {
         <nav className={`${card} left-3 top-16 bottom-24 w-52 overflow-auto p-2`}>
           <h2 className="p-2 text-base font-semibold">Layers</h2>
           {!shapes.length && <p className="px-2 text-muted">Draw a shape to add a layer.</p>}
-          {[...shapes].reverse().map((s) => (
+          {[...shapes].reverse().filter((s) => !s.parent).flatMap((s) => [s, ...[...shapes].reverse().filter((c) => c.parent === s.id)]).map((s) => (
             <div key={s.id} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', s.id)}
               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); reorder(e.dataTransfer.getData('text/plain'), s.id) }}
               className={`flex items-center rounded-2xl ${selected.includes(s.id) ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
               <button className={`min-w-0 flex-1 truncate px-3 py-2 text-left ${s.hidden ? 'opacity-40' : ''}`}
-                onClick={(e) => select(!e.shiftKey ? [s.id] : selected.includes(s.id) ? selected.filter((i) => i !== s.id) : [...selected, s.id])}>
-                {s.name}
+                onClick={(e) => select(!e.shiftKey ? withGroups(shapes, [s.id]) : selected.includes(s.id) ? selected.filter((i) => i !== s.id) : [...selected, s.id])}>
+                <span className={s.parent ? 'pl-3' : ''}>{s.group && '⧉ '}{s.name}</span>
               </button>
               <button className="px-2 py-2 text-xs" aria-label={`${s.hidden ? 'Show' : 'Hide'} ${s.name}`}
                 onClick={() => { edit((all) => all.map((i) => (i.id === s.id ? { ...i, hidden: !i.hidden } : i))); select(selected.filter((i) => i !== s.id)) }}>
@@ -189,13 +192,23 @@ export default function App() {
         <button className="rounded-2xl px-3 py-1 disabled:opacity-40" disabled={!future.length} onClick={redo}>Redo</button>
         <button className={`rounded-2xl px-3 py-1 ${snap ? 'bg-accent text-white' : ''}`} aria-pressed={snap} onClick={toggleSnap}>Snap to grid</button>
       </div>
-      <div role="toolbar" aria-label="Tools" className={`${card} bottom-4 left-1/2 flex -translate-x-1/2 gap-1 p-2`}>
+      <div role="toolbar" aria-label="Tools" className={`${card} bottom-4 left-1/2 flex -translate-x-1/2 gap-1 whitespace-nowrap p-2`}>
         {tools.map(([id, label, key]) => (
           <button key={id} title={`${label} (${key})`} aria-pressed={tool === id} onClick={() => setTool(id)}
             className={`rounded-2xl px-4 py-2 ${tool === id ? 'bg-accent text-white' : 'hover:bg-bg'}`}>
             {label}
           </button>
         ))}
+        <select aria-label="Add frame" value="" className="rounded-2xl bg-bg px-2"
+          onChange={(e) => window.dispatchEvent(new CustomEvent('studio:frame', { detail: Number(e.target.value) }))}>
+          <option value="" disabled>Add frame…</option>
+          {framePresets.map((f, i) => <option key={f.name} value={i}>{f.name} ({f.width}×{f.height})</option>)}
+        </select>
+        <label className="cursor-pointer rounded-2xl px-4 py-2 hover:bg-bg focus-within:ring-2 ring-accent">
+          Image
+          <input type="file" multiple accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif" className="sr-only"
+            onChange={(e) => { window.dispatchEvent(new CustomEvent('studio:images', { detail: [...(e.target.files ?? [])] })); e.target.value = '' }} />
+        </label>
       </div>
     </main>
   )

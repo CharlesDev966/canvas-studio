@@ -2,7 +2,7 @@ import paper from 'paper'
 import Delaunator from 'delaunator'
 import Constrainautor from '@kninnug/constrainautor'
 import type { Shape } from './store'
-import { makeFace } from './geometry'
+import { makeOutline } from './geometry'
 
 export interface Facet {
   density: number; seed: number; light: number; strength: number
@@ -13,7 +13,7 @@ export interface Facet {
 // Splits a closed outline into triangles. The shape becomes a path so it can be re-faceted.
 export function facetShape(s: Shape, opts: Partial<Facet> = {}): Shape {
   const o = { density: 60, seed: 1, light: 135, strength: 0.7, ...s.facet, ...opts }
-  const face = makeFace({ ...s, facet: undefined, rotation: 0, iso: undefined }) as paper.PathItem
+  const face = makeOutline(s)
   if (face instanceof paper.Path) face.closed = true
   const outline = (face as any).resolveCrossings() as paper.PathItem
   const rings = (outline instanceof paper.CompoundPath ? outline.children : [outline]) as paper.Path[]
@@ -66,7 +66,7 @@ export function facetShape(s: Shape, opts: Partial<Facet> = {}): Shape {
   face.remove(); outline.remove()
   return {
     ...s, type: 'path', d, points: undefined, x: b.x, y: b.y, width: b.width, height: b.height,
-    fill: s.fill ?? s.stroke ?? '#8e8e93', stroke: null, facet: { ...o, points, tris }
+    fill: s.gradient?.stops[0]?.color ?? s.fill ?? s.stroke ?? '#8e8e93', stroke: null, gradient: undefined, image: undefined, radius: undefined, facet: { ...o, points, tris }
   }
 }
 

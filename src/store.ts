@@ -2,15 +2,24 @@ import { create } from 'zustand'
 
 import type { Facet } from './facet'
 
-export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet'
+export type Tool = 'select' | 'frame' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet'
+export interface Stop { offset: number; color: string; opacity: number }
+export interface Gradient { type: 'linear' | 'radial'; angle: number; stops: Stop[] }
+export interface TextStyle { fontFamily: string; fontSize: number; fontWeight: number; letterSpacing: number; align: 'left' | 'center' | 'right' }
 export type Plane = 'top' | 'left' | 'right'
 export type Point = { x: number; y: number }
 export interface Shape {
-  id: string; type: Exclude<Tool, 'select' | 'facet'> | 'path'; name: string
+  id: string; type: Exclude<Tool, 'select' | 'facet'> | 'path' | 'image'; name: string
   x: number; y: number; width: number; height: number; rotation: number
   fill: string | null; stroke: string | null; strokeWidth: number
   points?: Point[] // pen only, normalised 0..1 within the box
   text?: string
+  style?: TextStyle
+  radius?: number // rectangle corners
+  gradient?: Gradient // replaces fill when set
+  image?: string // asset id, cover-fitted and clipped to the outline
+  parent?: string // id of the frame that clips this shape
+  group?: string
   d?: string // boolean result, fitted to the box when drawn
   hidden?: boolean
   facet?: Facet

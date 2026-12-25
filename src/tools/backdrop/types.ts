@@ -6,6 +6,7 @@ export const ratios = [
 ] as const
 
 import type { Background } from '../shared/paint'
+import { defaultAura, shuffleAura } from '../../aura'
 
 export type Frame = 'none' | 'mac-dark' | 'mac-light' | 'glass'
 export type Shadow = 'none' | 'soft' | 'strong'
@@ -45,7 +46,8 @@ export const presets: { name: string; colors: [string, string, string] }[] = [
 ]
 
 // A preset half of the time, otherwise neighbouring hues stepping from deep to light.
-export function randomLook(mode: Background['mode'], random = Math.random): Partial<Background> {
+export function randomLook(mode: Background['mode'], random = Math.random, aura = defaultAura()): Partial<Background> {
+  if (mode === 'aura') return { aura: shuffleAura(aura, random) }
   const hsl = (h: number, s: number, l: number) => {
     const f = (n: number) => {
       const k = (n + h / 30) % 12

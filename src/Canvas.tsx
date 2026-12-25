@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import paper from 'paper'
 import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
-import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids } from './geometry'
+import { makeItem, boundsOf, isoMatrix, images, owners, render, withKids, hasAura } from './geometry'
 import { N, pathOf, read, fit as fitNodes, toNodes, insertAt, constrain, overlay, kindOf, convert, dragHandle, bend, relax, CORNER, SMOOTH, SYMMETRIC, AUTO } from './pen'
 import { applyFx, useFx } from './fx'
 import { useBoard, useView, sizes } from './board'
@@ -51,6 +51,23 @@ function handles(s: Shape) {
     list.push({ kind: 'radius', point: at(d - s.width / 2, d - s.height / 2) })
   }
   return list
+}
+
+// Where each aura orb sits on screen, following the shape's rotation and isometric plane
+function orbPoints(s: Shape) {
+  if (!hasAura(s)) return []
+  const c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
+  return s.aura!.orbs.map((o) => {
+    const p = new paper.Point(s.x + o.x * s.width, s.y + o.y * s.height).rotate(s.rotation, c)
+    return s.iso ? isoMatrix(s.iso, c).transform(p) : p
+  })
+}
+
+function dragOrb(o: Shape, index: number, p: paper.Point): Partial<Shape> {
+  const c = new paper.Point(o.x + o.width / 2, o.y + o.height / 2)
+  const q = (o.iso ? isoMatrix(o.iso, c).inverted().transform(p) : p).rotate(-o.rotation, c)
+  const clamp = (v: number) => Math.max(0, Math.min(1, v))
+  return { aura: { ...o.aura!, orbs: o.aura!.orbs.map((orb, i) => i === index ? { ...orb, x: clamp((q.x - o.x) / (o.width || 1)), y: clamp((q.y - o.y) / (o.height || 1)) } : orb) } }
 }
 
 function reshape(o: Shape, kind: number | 'rotate' | 'radius', start: paper.Point, p: paper.Point, shift: boolean): Partial<Shape> {
@@ -117,6 +134,7 @@ export default function Canvas() {
     type Box = paper.Rectangle
     let drag:
       | { mode: 'pan'; x: number; y: number }
+      | { mode: 'orb'; index: number; orig: Shape; before: string }
       | { mode: 'move'; id: string; before: string; base: string; alt: boolean; start: paper.Point; box: Box; moved: boolean }
       | { mode: 'gizmo'; kind: number | 'rotate' | 'radius'; orig: Shape; before: string; start: paper.Point }
       | { mode: 'marquee'; start: paper.Point; end: paper.Point; base: string[] }
@@ -254,6 +272,16 @@ export default function Canvas() {
           dot.strokeColor = accent
           dot.strokeWidth = line
         })
+        // drawn on the editing canvas only, so exports never include them
+        if (chosen.length === 1 && tool === 'select' && !s.locked) orbPoints(s).forEach((point, i) => {
+          const edge = new paper.Path.Circle(point, 8.5 / view.zoom)
+          edge.strokeColor = new paper.Color(0, 0, 0, 0.35)
+          edge.strokeWidth = 1 / view.zoom
+          const dot = new paper.Path.Circle(point, 7 / view.zoom)
+          dot.fillColor = new paper.Color(s.aura!.orbs[i].color)
+          dot.strokeColor = new paper.Color('#fff')
+          dot.strokeWidth = 2 / view.zoom
+        })
       })
       if (drag?.mode === 'marquee' || drag?.mode === 'nodebox') {
         const m = new paper.Path.Rectangle(drag.start, drag.end)
@@ -364,6 +392,8 @@ export default function Canvas() {
       }
       if (st.tool === 'select') {
         const one = st.selected.length === 1 ? st.shapes.find((i) => i.id === st.selected[0] && !i.hidden) : undefined
+        const orb = one && !one.locked ? orbPoints(one).findIndex((q) => q.getDistance(p) * view.zoom < (e.pointerType === 'touch' ? 18 : 9)) : -1
+        if (one && orb >= 0) { drag = { mode: 'orb', index: orb, orig: one, before: JSON.stringify(st.shapes) }; return }
         const h = one && handles(one).find((i) => i.point.getDistance(p) * view.zoom < (e.pointerType === 'touch' ? 22 : 9))
         if (one && h) { drag = { mode: 'gizmo', kind: h.kind, orig: one, before: JSON.stringify(st.shapes), start: p }; return }
         const s = hit(p, st.shapes)
@@ -456,6 +486,11 @@ export default function Canvas() {
         draw()
         return
       }
+      if (drag.mode === 'orb') {
+        const { orig, index } = drag, patch = dragOrb(orig, index, p)
+        st.live(st.shapes.map((s) => s.id === orig.id ? { ...s, ...patch } : s))
+        return
+      }
       if (drag.mode === 'gizmo') {
         const { orig, kind, start } = drag, patch = reshape(orig, kind, start, p, e.shiftKey || (orig.type === 'image' && typeof kind === 'number'))
         st.live(st.shapes.map((s) => s.id === orig.id ? { ...s, ...patch } : s))
@@ -512,7 +547,7 @@ export default function Canvas() {
       } else if (done?.mode === 'nodebox') {
         if (!done.moved && !done.had && !done.base.length) st.select([]) // second click on empty space leaves the shape
       }
-      else if (done?.mode === 'gizmo') st.commit(done.before)
+      else if (done?.mode === 'gizmo' || done?.mode === 'orb') st.commit(done.before)
       else if (done?.mode === 'move') {
         if (done.moved) st.commit(done.before)
       } else if (done?.mode === 'draw') {

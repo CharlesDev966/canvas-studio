@@ -1,6 +1,7 @@
 import type paper from 'paper'
+import { paintAura, type Aura } from '../../aura'
 
-export interface Background { mode: 'solid' | 'linear' | 'mesh'; colors: [string, string, string]; third: boolean; angle: number; grain: number }
+export interface Background { mode: 'solid' | 'linear' | 'mesh' | 'aura'; aura?: Aura; colors: [string, string, string]; third: boolean; angle: number; grain: number }
 
 export const family = '"One UI Sans", Inter, system-ui, sans-serif'
 let ruler: CanvasRenderingContext2D | null = null
@@ -44,7 +45,8 @@ export function paintBackground(scope: paper.PaperScope, s: Background, w: numbe
   const [a, b, c] = s.colors
   const stops = s.third ? [a, b, c] : [a, b]
   const fill = (color: unknown) => { new scope.Path.Rectangle(all).fillColor = color as paper.Color }
-  if (s.mode === 'solid') fill(new scope.Color(a))
+  if (s.mode === 'aura' && s.aura) paintAura(scope, s.aura, all)
+  else if (s.mode === 'solid') fill(new scope.Color(a))
   else {
     fill(linear(scope, all, stops, s.angle))
     if (s.mode === 'mesh') {

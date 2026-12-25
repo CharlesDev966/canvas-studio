@@ -2,6 +2,9 @@ import paper from 'paper'
 import { facetItem } from './facet'
 import { pathOf, absolute } from './pen'
 import { useStore, Shape, Plane } from './store'
+import { paintAura, grainCanvas } from './aura'
+
+export const hasAura = (s: Shape) => !!s.aura && !!s.fill && !s.facet && ['rectangle', 'ellipse', 'path', 'pen', 'frame'].includes(s.type)
 
 // 30° isometric projections [a, b, c, d], applied about the shape's centre
 const k = Math.cos(Math.PI / 6)
@@ -76,9 +79,11 @@ export function makeItem(s: Shape): paper.Item {
     else item = warp(item, s)
   }
   if (s.shadow) {
-    item.shadowColor = new paper.Color(0, 0, 0, 0.35)
-    item.shadowBlur = s.shadow
-    item.shadowOffset = new paper.Point(0, s.shadow / 3)
+    // an aura is a stack of layers: only its unclipped backing casts the shadow
+    const caster = hasAura(s) && !s.extrude && item.children ? item.children[0] : item
+    caster.shadowColor = new paper.Color(0, 0, 0, 0.35)
+    caster.shadowBlur = s.shadow
+    caster.shadowOffset = new paper.Point(0, s.shadow / 3)
   }
   if (s.blur) {
     const sharp = item.rasterize({ resolution: 144, insert: false }), pad = s.blur * 6
@@ -102,7 +107,7 @@ function solid(s: Shape): paper.Item {
   if (!e || e.depth <= 0 || e.count < 1) return face
   const slices: paper.Item[] = []
   for (let i = e.count; i > 0; i--) {
-    const copy = s.facet ? makeFace({ ...s, facet: undefined }) : face.clone()
+    const copy = s.facet || s.aura ? makeFace({ ...s, facet: undefined, aura: undefined }) : face.clone()
     const f = 0.65 - 0.2 * (i / e.count) // farther is darker
     if (s.gradient && s.fill) copy.fillColor = new paper.Color(s.fill)
     if (copy.fillColor) copy.fillColor = shade(copy.fillColor, f)
@@ -170,7 +175,7 @@ export function makeFace(s: Shape): paper.Item {
     let item: paper.Item = raster
     const m = s.mask
     if (m) {
-      const clip = makeFace({ ...m, x: s.x + m.x * s.width, y: s.y + m.y * s.height, width: m.width * s.width, height: m.height * s.height })
+      const clip = makeFace({ ...m, aura: undefined, x: s.x + m.x * s.width, y: s.y + m.y * s.height, width: m.width * s.width, height: m.height * s.height })
       item = new paper.Group({ children: [clip, raster], clipped: true })
     }
     item.rotate(s.rotation, box.center)
@@ -211,13 +216,36 @@ export function makeFace(s: Shape): paper.Item {
     item.strokeCap = s.cap ?? (s.type === 'pen' ? 'round' : 'butt')
     item.strokeJoin = s.join ?? (s.type === 'pen' ? 'round' : 'miter')
   }
+  if (hasAura(s)) item = auraFace(item as paper.PathItem, s)
   item.rotate(s.rotation, box.center)
   if (s.iso) item.transform(isoMatrix(s.iso, box.center))
   return item
 }
 
+// Backing, then the aura clipped to the outline, then the stroke on top
+function auraFace(path: paper.PathItem, s: Shape): paper.Item {
+  const a = s.aura!, bounds = path.bounds.clone()
+  const backing = path.clone() as paper.PathItem
+  backing.fillColor = new paper.Color(a.base)
+  backing.strokeColor = null
+  const clip = path.clone() as paper.PathItem
+  clip.fillColor = null
+  clip.strokeColor = null
+  const box = new paper.Rectangle(s.x, s.y, Math.max(s.width, 0.1), Math.max(s.height, 0.1)).unite(bounds)
+  const layers = paintAura(paper as unknown as paper.PaperScope, a, box)
+  if (a.grain > 0) {
+    const grain = new paper.Raster(grainCanvas(Math.ceil(box.width), Math.ceil(box.height)))
+    grain.bounds = box
+    grain.opacity = a.grain / 100
+    layers.push(grain)
+  }
+  const fill = new paper.Group({ children: [clip, ...layers], clipped: true })
+  path.fillColor = null
+  return new paper.Group([backing, fill, path])
+}
+
 export function boundsOf(s: Shape) {
-  const item = solid(s), b = item.bounds.clone()
+  const item = solid({ ...s, aura: undefined }), b = item.bounds.clone()
   item.remove()
   return b
 }
@@ -230,7 +258,7 @@ export function applyBoolean(op: keyof typeof booleanOps) {
   const list = shapes.filter((s) => selected.includes(s.id) && !s.hidden && !['text', 'image', 'frame'].includes(s.type))
   if (list.length < 2) return
   const items = list.map((s) => {
-    const item = makeFace({ ...s, facet: undefined }) as paper.PathItem
+    const item = makeFace({ ...s, facet: undefined, aura: undefined }) as paper.PathItem
     if (item instanceof paper.Path) item.closed = true
     return item
   })
@@ -264,9 +292,13 @@ export function artworkSVG() {
   const b = group.strokeBounds
   const node = group.exportSVG({ precision: 2 }) as SVGElement
   group.remove()
+  // inside a clipPath the winding rule is read from clip-rule, not fill-rule
+  node.querySelectorAll('clipPath [fill-rule]').forEach((n) => n.setAttribute('clip-rule', n.getAttribute('fill-rule')!))
   ;[node, ...Array.from(node.querySelectorAll('*'))].forEach((n) =>
     ['style', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset'].forEach((a) => n.removeAttribute(a)))
   const n = (v: number) => Math.round(v * 100) / 100
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${new XMLSerializer().serializeToString(node)}</svg>`
+  // with gradients or clips Paper wraps the art in a second <svg>, which would cut it off at 0..width
+  const inner = (node.nodeName === 'svg' ? Array.from(node.childNodes) : [node]).map((c) => new XMLSerializer().serializeToString(c)).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${inner}</svg>`
   return { svg, x: b.x, y: b.y, width: b.width, height: b.height }
 }

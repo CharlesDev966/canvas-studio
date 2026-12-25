@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { Copy, Download, Moon, Sun } from 'lucide-react'
 import ColorPickerWithEyedropper from '../../components/ColorPickerWithEyedropper'
 import type { Background } from './paint'
+import AuraFields from '../../components/AuraFields'
+import { defaultAura } from '../../aura'
 
 export const hairline = 'border border-zinc-200 dark:border-zinc-800'
 const ring = 'outline-none focus-visible:ring-2 focus-visible:ring-zinc-400'
@@ -67,16 +69,18 @@ export const Switch = ({ label: name, checked, onChange }: { label: string; chec
 
 export function BackgroundFields({ state, update }: { state: Background; update: (patch: Partial<Background>) => void }) {
   return <>
-    <Row label="Fill" value={state.mode} onPick={(mode) => update({ mode })} options={[['solid', 'Solid'], ['linear', 'Linear'], ['mesh', 'Mesh']]} />
-    {state.colors.slice(0, state.mode === 'solid' ? 1 : state.third ? 3 : 2).map((color, i) => (
-      <ColorPickerWithEyedropper key={i} label={`Color ${i + 1}`} value={color}
-        onChange={(hex) => update({ colors: state.colors.map((old, j) => (j === i ? hex : old)) as Background['colors'] })} />
-    ))}
-    {state.mode !== 'solid' && <>
-      <Switch label="Use a third color" checked={state.third} onChange={(third) => update({ third })} />
-      <Slider label="Gradient angle" value={state.angle} min={0} max={360} unit="°" onChange={(angle) => update({ angle })} />
+    <Row label="Fill" value={state.mode} onPick={(mode) => update(mode === 'aura' && !state.aura ? { mode, aura: defaultAura() } : { mode })} options={[['solid', 'Solid'], ['linear', 'Linear'], ['mesh', 'Mesh'], ['aura', 'Aura']]} />
+    {state.mode === 'aura' && state.aura ? <AuraFields aura={state.aura} onChange={(aura) => update({ aura })} button={`rounded-lg ${hairline}`} grain={false} /> : <>
+      {state.colors.slice(0, state.mode === 'solid' ? 1 : state.third ? 3 : 2).map((color, i) => (
+        <ColorPickerWithEyedropper key={i} label={`Color ${i + 1}`} value={color}
+          onChange={(hex) => update({ colors: state.colors.map((old, j) => (j === i ? hex : old)) as Background['colors'] })} />
+      ))}
+      {state.mode !== 'solid' && <>
+        <Switch label="Use a third color" checked={state.third} onChange={(third) => update({ third })} />
+        <Slider label="Gradient angle" value={state.angle} min={0} max={360} unit="°" onChange={(angle) => update({ angle })} />
+      </>}
     </>}
-    <Slider label="Grain" value={state.grain} min={0} max={30} unit="%" onChange={(grain) => update({ grain })} />
+    <Slider label={state.mode === 'aura' ? 'Subtle grain' : 'Grain'} value={state.grain} min={0} max={30} unit="%" onChange={(grain) => update({ grain })} />
   </>
 }
 

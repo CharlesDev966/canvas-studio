@@ -7,6 +7,8 @@ import { facetShape, Facet } from './facet'
 import { useStore, Tool, Shape } from './store'
 import { applyBoolean, booleanOps, withKids, textSize } from './geometry'
 import FxPanel from './FxPanel'
+import AuraFields from './components/AuraFields'
+import { defaultAura } from './aura'
 import ExportModal from './ExportModal'
 import Icon, { type IconName } from './icons'
 import { toNodes } from './pen'
@@ -167,14 +169,23 @@ function Properties() {
             <NumberField label="Rotation" value={s.rotation} onCommit={(rotation) => set({ rotation })} />
             <NumberField label="Stroke width" value={s.strokeWidth} min={0} onCommit={(strokeWidth) => set({ strokeWidth })} />
           </div>
-          <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
+          {!(s.aura && s.fill) && <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />}
           {s.fill && !s.facet && <div className="flex gap-2">
-            <select aria-label="Fill type" className={field} value={s.gradient ? (s.gradient.radial ? 'radial' : 'linear') : 'solid'}
-              onChange={(e) => set({ gradient: e.target.value === 'solid' ? undefined : { radial: e.target.value === 'radial', to: s.gradient?.to ?? '#ffffff' } })}>
+            <select aria-label="Fill type" className={field} value={s.aura ? 'aura' : s.gradient ? (s.gradient.radial ? 'radial' : 'linear') : 'solid'}
+              onChange={(e) => {
+                const type = e.target.value
+                if (type === 'aura') set({ aura: defaultAura(), gradient: undefined })
+                else set({ aura: undefined, gradient: type === 'solid' ? undefined : { radial: type === 'radial', to: s.gradient?.to ?? '#ffffff' } })
+              }}>
               <option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option>
+              {['rectangle', 'ellipse', 'path', 'pen', 'frame'].includes(s.type) && <option value="aura">Aura</option>}
             </select>
             {s.gradient && <input type="color" aria-label="Gradient end color" value={s.gradient.to} onChange={(e) => set({ gradient: { ...s.gradient!, to: e.target.value } })} />}
           </div>}
+          {s.aura && s.fill && !s.facet && <>
+            <AuraFields aura={s.aura} onChange={(aura) => set({ aura })} button="rounded-xl bg-bg" />
+            <button className="text-accent" onClick={() => set({ fill: null, aura: undefined })}>Remove fill</button>
+          </>}
           {s.fill && s.gradient && !s.facet && (() => {
             const g = s.gradient, mid = g.mid ?? []
             const save = (next: typeof mid) => set({ gradient: { ...g, mid: next } })

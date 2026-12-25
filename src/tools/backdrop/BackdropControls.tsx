@@ -30,7 +30,7 @@ export function CanvasControls({ state, update, onReset }: Props & { onReset: ()
   return <>
     <Section tab="Layout" title="Size">
       <div className="flex gap-2">
-        <button className={`${primary} flex-1`} onClick={() => update(randomLook(state.mode))}><Dices size={15} aria-hidden /> Randomize</button>
+        <button className={`${primary} flex-1`} onClick={() => update(randomLook(state.mode, Math.random, state.aura))}><Dices size={15} aria-hidden /> Randomize</button>
         <button className={button} onClick={onReset}>Reset</button>
       </div>
       <div className="grid grid-cols-2 gap-1">
@@ -53,7 +53,7 @@ export function CanvasControls({ state, update, onReset }: Props & { onReset: ()
         {presets.map((p) => (
           <button key={p.name} title={p.name} aria-label={p.name} className="aspect-square rounded-md border border-black/10 dark:border-white/15"
             style={{ background: `linear-gradient(135deg, ${p.colors.join(', ')})` }}
-            onClick={() => update({ colors: p.colors, third: true, mode: state.mode === 'solid' ? 'linear' : state.mode })} />
+            onClick={() => update({ colors: p.colors, third: true, mode: state.mode === 'solid' || state.mode === 'aura' ? 'linear' : state.mode })} />
         ))}
       </div>
       <BackgroundFields state={state} update={update} />

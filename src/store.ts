@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import type { Facet } from './facet'
+import type { Aura } from './aura'
 
 export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node'
 export type Plane = 'top' | 'left' | 'right'
@@ -15,6 +16,7 @@ export interface Shape {
   hidden?: boolean
   group?: string
   radius?: number
+  aura?: Aura // replaces the flat or gradient fill while fill is set
   gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
   lineHeight?: number
   locked?: boolean

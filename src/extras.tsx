@@ -1,6 +1,8 @@
 import { useStore, Shape } from './store'
 import { useBoard, sizes } from './board'
-import { useLibrary, importFont } from './library'
+import { useLibrary } from './library'
+import FontDialog from './components/FontDialog'
+import { removeGoogleFont } from './googleFonts'
 import { toNodes, fit } from './pen'
 import { owners } from './geometry'
 import { useState } from 'react'
@@ -82,7 +84,8 @@ export function Arrange() {
 }
 
 export function Library() {
-  const { assets, fonts } = useLibrary()
+  const { assets, fonts, google } = useLibrary()
+  const [importing, setImporting] = useState(false)
   const { shapes, selected, edit, select } = useStore()
   const save = () => {
     const list = shapes.filter((s) => selected.includes(s.id))
@@ -104,9 +107,12 @@ export function Library() {
           <button className="text-accent" aria-label={`Delete asset ${a.name}`} onClick={() => useLibrary.setState({ assets: assets.filter((_, j) => j !== i) })}>✕</button>
         </div>
       ))}
-      <label className={`${btn} block cursor-pointer text-center`}>Import font ({fonts.length})
-        <input type="file" accept=".ttf,.otf,.woff,.woff2" className="hidden" onChange={(e) => e.target.files?.[0] && importFont(e.target.files[0])} />
-      </label>
+      <button className={btn} onClick={() => setImporting(true)}>Import font ({fonts.length + google.length})</button>
+      {google.map((f) => <div key={f.family} className="flex items-center justify-between gap-2">
+        <span className="truncate" style={{ fontFamily: `"${f.family}"` }}>{f.family}</span>
+        <button aria-label={`Remove ${f.family}`} className="text-accent" onClick={() => removeGoogleFont(f.family)}>×</button>
+      </div>)}
+      {importing && <FontDialog onClose={() => setImporting(false)} />}
     </section>
   )
 }

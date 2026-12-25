@@ -5,3 +5,4 @@ declare module '@kninnug/constrainautor' {
   }
 }
 declare module 'gifenc'
+declare module 'opentype.js'

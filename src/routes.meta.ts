@@ -12,6 +12,11 @@ export const routes = {
     path: '/backdrop', name: 'Backdrop',
     title: 'Backdrop: beautiful screenshot backgrounds | Cloudie',
     description: 'Put screenshots on gradient and mesh backgrounds with window frames, shadows and text, then export a full-resolution PNG.'
+  },
+  bento: {
+    path: '/bento', name: 'Bento Grid',
+    title: 'Bento Grid Generator: stats and screenshots in one image | Cloudie',
+    description: 'Build bento grid graphics with stats, screenshots and feature tiles, then export a high-resolution PNG.'
   }
 } as const
 

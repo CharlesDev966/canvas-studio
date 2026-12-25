@@ -38,7 +38,10 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   const [scale, setScale] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { if (!ref.current!.open) ref.current!.showModal() }, [])
+  useEffect(() => {
+    if (!ref.current!.open) ref.current!.showModal()
+    ref.current!.querySelector<HTMLButtonElement>('[data-save]')?.focus() // Enter downloads straight away
+  }, [])
 
   const scaled = format === 'PNG' || format === 'GIF'
   const fits = (n: number) => !!art && size(art, n).every((v) => v <= (format === 'GIF' ? 4096 : 8192))
@@ -80,7 +83,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
           {[1, 2, 3].map((n) => <button key={n} aria-pressed={scale === n} disabled={!fits(n)} className={choice(scale === n)} onClick={() => setScale(n)}>{n}x</button>)}
         </div>}
         <p className="my-3 text-muted">{scaled && `${size(art, scale).join(' × ')} px. `}{notes[format]}</p>
-        <button className="w-full rounded-xl bg-accent px-3 py-2 text-white disabled:opacity-40" disabled={busy || (scaled && !fits(scale))} onClick={save}>
+        <button data-save className="w-full rounded-xl bg-accent px-3 py-2 text-white disabled:opacity-40" disabled={busy || (scaled && !fits(scale))} onClick={save}>
           {busy ? 'Rendering…' : `Download ${format}`}
         </button>
       </>}

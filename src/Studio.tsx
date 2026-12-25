@@ -280,6 +280,16 @@ function NodeBar() {
 }
 
 export default function Studio() {
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      if (!document.querySelector('dialog[open]')) setSaving(true)
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [])
   const { tool, setTool, shapes, selected, select, edit, snap, toggleSnap, undo, redo, past, future } = useStore()
   const { size, grid } = useBoard()
   const reorder = (from: string, to: string) => edit((all) => {
@@ -322,9 +332,14 @@ export default function Studio() {
     <main className="relative h-full">
       <Seo page="studio" />
       <Canvas />
+      {saving && <ExportModal onClose={() => setSaving(false)} />}
       <h1 className="sr-only">Cloudie vector design studio</h1>
       <p className="sr-only">Draw shapes, add print effects and export PNG, SVG, GIF or stickers in your browser.</p>
-      <Link to="/backdrop" className="absolute right-3 top-3 z-10 hidden rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10 xl:block">Backdrop tool</Link>
+      <div className="absolute right-3 top-3 z-10 hidden gap-2 xl:flex">
+        {([['/backdrop', 'Backdrop'], ['/bento', 'Bento Grid']] as const).map(([to, name]) => (
+          <Link key={to} to={to} className="rounded-3xl border border-line bg-panel px-4 py-2 shadow-xl shadow-black/10">{name}</Link>
+        ))}
+      </div>
       <div className="pointer-events-none absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-20 flex flex-col items-center md:inset-x-0">
         <header className={`pointer-events-auto flex items-center gap-2 rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10 ${bar ? 'w-full justify-between overflow-x-auto md:w-auto md:max-w-[94vw]' : ''}`}>
           <img src="/icon-192.png" alt="Cloudie" className="hidden h-8 w-8 shrink-0 rounded-xl md:block" />
@@ -372,7 +387,10 @@ export default function Studio() {
             </div>
           ))}
           <Library />
-          <Link to="/backdrop" className="mt-3 block rounded-xl bg-bg py-2 text-center">Backdrop tool</Link>
+          <h2 className="mb-1 mt-4 font-semibold">Tools</h2>
+          {([['/backdrop', 'Backdrop', 'Frame screenshots on gradients'], ['/bento', 'Bento Grid', 'Stats and images in one graphic']] as const).map(([to, name, about]) => (
+            <Link key={to} to={to} className="mb-2 block rounded-2xl bg-bg px-3 py-2">{name}<span className="block text-xs text-muted">{about}</span></Link>
+          ))}
         </nav>
       )}
       {props && <Properties />}

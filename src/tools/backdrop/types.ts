@@ -5,28 +5,31 @@ export const ratios = [
   ['LinkedIn / OG', '1.91:1', 1200, 630]
 ] as const
 
-export type Mode = 'solid' | 'linear' | 'mesh'
-export type Frame = 'none' | 'mac-dark' | 'mac-light' | 'glass'
-export type TextKind = 'off' | 'headline' | 'watermark'
-export type Shadow = 'none' | 'soft' | 'strong'
+import type { Background } from '../shared/paint'
 
-export interface BackdropState {
+export type Frame = 'none' | 'mac-dark' | 'mac-light' | 'glass'
+export type Shadow = 'none' | 'soft' | 'strong'
+export type Corner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
+export type LayerId = 'headline' | 'watermark'
+
+// x and y are the manual offset from the preset spot, as a fraction of the canvas, so they survive size changes.
+interface Placed { enabled: boolean; text: string; color: string; size: number; x: number; y: number; rotation: number }
+export interface Headline extends Placed { subtitle: string; position: 'top' | 'center' | 'bottom'; shadow: Shadow; weight: 500 | 700 | 800; spacing: number }
+export interface Watermark extends Placed { opacity: number; corner: Corner } // opacity in percent
+
+export interface BackdropState extends Background {
   width: number; height: number
-  mode: Mode
-  colors: [string, string, string]; third: boolean; angle: number; grain: number // grain in percent
   scale: number; radius: number; shadow: number; frame: Frame // the screenshot layer
-  textKind: TextKind; text: string; textColor: 'white' | 'dark'; textSize: number // px at export size
-  subtitle: string; textShadow: Shadow; weight: 500 | 700 | 800; spacing: number // em
-  position: 'top' | 'center' | 'bottom'
-  badge: boolean // "Made with Cloudie" pill
+  headline: Headline
+  watermark: Watermark
 }
 
 export const initial: BackdropState = {
   width: 1600, height: 900,
-  mode: 'mesh', colors: ['#1a2a6c', '#2b86c5', '#7ee8c7'], third: true, angle: 135, grain: 6,
-  scale: 75, radius: 16, shadow: 50, frame: 'mac-dark',
-  textKind: 'off', text: 'Your headline', textColor: 'white', textSize: 64,
-  subtitle: '', textShadow: 'soft', weight: 700, spacing: 0, position: 'top', badge: true
+  mode: 'mesh', colors: ['#064e3b', '#10b981', '#a7f3d0'], third: true, angle: 135, grain: 6,
+  scale: 75, radius: 16, shadow: 50, frame: 'none',
+  headline: { enabled: true, text: 'Made with Cloudie', subtitle: '', color: '#ffffff', size: 104, position: 'center', shadow: 'none', weight: 700, spacing: 0, x: 0, y: 0, rotation: 0 },
+  watermark: { enabled: false, text: 'Made with Cloudie', color: '#ffffff', opacity: 60, size: 28, corner: 'bottom-right', x: 0, y: 0, rotation: 0 }
 }
 
 export const presets: { name: string; colors: [string, string, string] }[] = [
@@ -42,7 +45,7 @@ export const presets: { name: string; colors: [string, string, string] }[] = [
 ]
 
 // A preset half of the time, otherwise neighbouring hues stepping from deep to light.
-export function randomLook(mode: Mode, random = Math.random): Partial<BackdropState> {
+export function randomLook(mode: Background['mode'], random = Math.random): Partial<Background> {
   const hsl = (h: number, s: number, l: number) => {
     const f = (n: number) => {
       const k = (n + h / 30) % 12

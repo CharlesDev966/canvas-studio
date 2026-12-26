@@ -70,7 +70,7 @@ export function constrain(v: paper.Point) {
 
 // Outline, handles and anchors: diamonds are corners, squares smooth, circles auto-smooth
 export function overlay(nodes: N[], closed: boolean, picked: Set<number>, zoom: number) {
-  const accent = new paper.Color('#3e91ff'), white = new paper.Color('#fff')
+  const accent = new paper.Color('#2563eb'), white = new paper.Color('#fff')
   const style = (i: paper.Item, fill: paper.Color | null) => { i.strokeColor = accent; i.strokeWidth = 1 / zoom; i.fillColor = fill }
   style(pathOf(nodes, closed), null)
   nodes.forEach((n, i) => {
@@ -80,13 +80,8 @@ export function overlay(nodes: N[], closed: boolean, picked: Set<number>, zoom: 
       style(new paper.Path.Line(p, h), null)
       style(new paper.Path.Circle(h, 3.5 / zoom), white)
     }
-    const kind = kindOf(n), r = 4 / zoom, fill = picked.has(i) ? accent : white
-    if (kind === AUTO) style(new paper.Path.Circle(p, r * 1.1), fill)
-    else if (kind === CORNER) {
-      const diamond = new paper.Path.RegularPolygon(p, 4, r * 1.3)
-      diamond.rotate(45)
-      style(diamond, fill)
-    }
+    const r = 4 / zoom, fill = picked.has(i) ? accent : white
+    if (n[2] || n[3] || n[4] || n[5]) style(new paper.Path.Circle(p, r * 1.1), fill)
     else style(new paper.Path.Rectangle(new paper.Rectangle(p.x - r, p.y - r, 2 * r, 2 * r)), fill)
   })
 }

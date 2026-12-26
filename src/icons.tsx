@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { MousePointer2, PenTool } from 'lucide-react'
 
 export const paths = {
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6',
@@ -10,7 +11,7 @@ export const paths = {
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   props: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6',
   pencil: 'M3 17c4-8 6 4 10-3s5-6 8-9',
-  node: 'M6 3l13 9-6 1-3 6z', // the arrow is the canvas cursor; the toolbar draws the richer icon below
+  node: 'M6 3l13 9-6 1-3 6z', // canvas cursor
   frame: 'M7 3v18M17 3v18M3 7h18M3 17h18',
   select: 'M5 3l14 7-6 2-3 6z',
   rectangle: 'M4 5h16v14H4z',
@@ -27,15 +28,6 @@ const body = 'M5.3 10.5h13.4A2.3 2.3 0 0121 12.8v7.4a2.3 2.3 0 01-2.3 2.3H5.3A2.
 
 // Hand-drawn icons that mix strokes and solid shapes
 const art: Record<string, ReactNode> = {
-  // pen nib riding a bezier curve, with its two handles
-  node: <>
-    <path d="M3 10.5h18" strokeWidth="1.5" />
-    <path d="M19 4.5c0 4-4 6-7 6s-7 2-7 8.5" strokeWidth="1.6" />
-    <circle cx="19" cy="4" r="1.9" fill="currentColor" stroke="none" />
-    <circle cx="5" cy="19" r="1.9" fill="currentColor" stroke="none" />
-    <rect x="10.2" y="8.7" width="3.6" height="3.6" fill="currentColor" stroke="none" />
-    <path d="M12 21.5l-3.4-6 1.4-2.2h4l1.4 2.2zM12 14.6a1 1 0 100 2 1 1 0 000-2z" fill="currentColor" fillRule="evenodd" stroke="none" />
-  </>,
   // solid padlock, shackle closed
   lock: <>
     <path d="M7 11V7.5a5 5 0 0110 0V11" strokeWidth="2.6" />
@@ -51,9 +43,10 @@ const art: Record<string, ReactNode> = {
 export type IconName = keyof typeof paths | 'lock' | 'unlock'
 
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
-  const solid = name === 'pen'
+  if (name === 'pen') return <PenTool size={size} strokeWidth={1.75} aria-hidden />
+  if (name === 'node') return <MousePointer2 size={size} strokeWidth={1.75} aria-hidden />
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill={solid ? 'currentColor' : 'none'} fillRule="evenodd" stroke={solid ? 'none' : 'currentColor'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" fillRule="evenodd" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       {art[name] ?? <path d={paths[name as keyof typeof paths]} />}
     </svg>
   )

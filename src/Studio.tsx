@@ -40,7 +40,7 @@ function Tap({ icon, label, ...rest }: { icon: IconName; label: string; on?: boo
 const card = 'absolute bg-panel border border-line rounded-3xl shadow-xl shadow-black/10'
 const field = 'w-full min-w-0 rounded-xl bg-bg px-3 py-2 outline-none focus:ring-2 ring-accent'
 const tools: [Tool, string, string][] = [
-  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['node', 'Node tool', 'N'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
+  ['select', 'Select', 'V'], ['rectangle', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['node', 'Node tool', 'A'], ['text', 'Text', 'T'], ['facet', 'Facet', 'L'], ['frame', 'Frame', 'F']
 ]
 
 function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit: (n: number) => void }) {
@@ -176,7 +176,6 @@ function Properties() {
             <NumberField label="Width" value={s.width} min={1} onCommit={(width) => set({ width })} />
             <NumberField label="Height" value={s.height} min={1} onCommit={(height) => set({ height })} />
             <NumberField label="Rotation" value={s.rotation} onCommit={(rotation) => set({ rotation })} />
-            <NumberField label="Stroke width" value={s.strokeWidth} min={0} onCommit={(strokeWidth) => set({ strokeWidth })} />
           </div>
           {!(s.aura && s.fill) && <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />}
           {s.fill && !s.facet && <div className="flex gap-2">
@@ -208,7 +207,12 @@ function Properties() {
               <button className="w-full rounded-xl bg-bg py-2" onClick={() => save([...mid, { color: '#3e91ff', at: 0.5 }])}>Add color stop</button>
             </div>
           })()}
-          <ColorField label="Stroke" value={s.stroke} onChange={(stroke) => set({ stroke })} />
+          {!s.stroke || !s.strokeWidth
+            ? <button className="w-full rounded-xl bg-bg py-2" onClick={() => set({ stroke: s.stroke ?? '#2563eb', strokeWidth: s.strokeWidth || 2 })}>+ Add Stroke</button>
+            : <>
+              <ColorField label="Stroke" value={s.stroke} onChange={(stroke) => set({ stroke, strokeWidth: stroke ? s.strokeWidth : 0 })} />
+              <NumberField label="Stroke width" value={s.strokeWidth} min={0} onCommit={(strokeWidth) => set({ strokeWidth, ...(!strokeWidth && { stroke: null }) })} />
+            </>}
           {s.type === 'text' && (
             <label className="block text-muted">Content
               <textarea rows={3} className={`${field} mt-1 text-fg`} value={s.text} onChange={(e) => set({ text: e.target.value })} />
@@ -241,7 +245,7 @@ function Properties() {
             <NumberField label="Line height" value={s.lineHeight ?? 1.2} min={0.5} onCommit={(lineHeight) => set({ lineHeight })} />
             <NumberField label="Letter spacing" value={s.spacing ?? 0} onCommit={(spacing) => set({ spacing })} />
           </div>}
-          {!['text', 'image', 'frame'].includes(s.type) && <div className="grid grid-cols-2 gap-2">
+          {!!s.stroke && !!s.strokeWidth && !['text', 'image', 'frame'].includes(s.type) && <div className="grid grid-cols-2 gap-2">
             <label className="block text-muted">Stroke cap
               <select className={`${field} mt-1 text-fg`} value={s.cap ?? (s.type === 'pen' ? 'round' : 'butt')} onChange={(e) => set({ cap: e.target.value as Shape['cap'] })}>
                 <option value="butt">Butt</option><option value="round">Round</option><option value="square">Square</option>
@@ -303,7 +307,7 @@ function NodeBar() {
             </span>
           ))}
         </div>
-        <p className="hidden px-2 text-xs text-muted md:block">Drag a curve to bend it · double-click a curve to add a node · double-click a node to switch corner and smooth</p>
+        <p className="hidden px-2 text-xs text-muted md:block">Drag a curve to bend it · click a curve to add a node · double-click a node to switch corner and smooth</p>
       </div>
     </div>
   )

@@ -13,12 +13,11 @@ let clipboard: Shape[] = []
 const names = { rectangle: 'Rectangle', ellipse: 'Ellipse', pen: 'Path', text: 'Text', facet: 'Low-poly', path: 'Path', frame: 'Frame', image: 'Image' }
 
 function makeShape(type: Shape['type'], p: Point): Shape {
-  const line = type === 'pen'
   return {
     id: crypto.randomUUID(), type, name: `${names[type]} ${++count}`,
     x: p.x, y: p.y, width: 0, height: 0, rotation: 0,
-    fill: line ? null : type === 'frame' ? '#ffffff' : type === 'text' ? '#8e8e93' : '#b9bbc2',
-    stroke: line ? '#3e91ff' : null, strokeWidth: 2
+    fill: type === 'frame' ? '#ffffff' : type === 'text' ? '#8e8e93' : '#b9bbc2',
+    stroke: null, strokeWidth: 0
   }
 }
 
@@ -150,6 +149,7 @@ export default function Canvas() {
       | { mode: 'nodebox'; id: string; nodes: N[]; start: paper.Point; end: paper.Point; base: number[]; had: boolean; moved: boolean }
       | null = null
     let pen: N[] | null = null, picked = new Set<number>(), pickedFor = ''
+    let inserted = 0
     let guides: { axis: 'x' | 'y'; at: number }[] = []
 
     // Alignment with other shapes wins; otherwise the first line lands on the grid.
@@ -257,14 +257,14 @@ export default function Canvas() {
         if (cursor && drag?.mode !== 'anchor') {
           const next = snapped ? pen[0] : [cursor.x, cursor.y, 0, 0, 0, 0]
           const preview = pathOf([pen[pen.length - 1], next])
-          preview.strokeColor = accent
-          preview.strokeWidth = line
+          preview.strokeColor = new paper.Color('#2563eb')
+          preview.strokeWidth = 1 / view.zoom
         }
         overlay(pen, false, new Set([pen.length - 1]), view.zoom)
         if (snapped) {
           const ring = new paper.Path.Circle(new paper.Point(pen[0][0], pen[0][1]), 9 / view.zoom)
-          ring.strokeColor = accent
-          ring.strokeWidth = line
+          ring.strokeColor = new paper.Color('#2563eb')
+          ring.strokeWidth = 1 / view.zoom
         }
       }
       const chosen = tool === 'node' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)
@@ -552,7 +552,11 @@ export default function Canvas() {
       if (done?.mode === 'anchor') { if (done.closing) finishPen(true) }
       else if (done?.mode === 'node' || done?.mode === 'segment') {
         if (done.changed) st.commit(done.before)
-        else if (done.mode === 'segment') picked = new Set([done.index, (done.index + 1) % done.orig.length]) // a click on a curve picks both ends
+        else if (done.mode === 'segment') {
+          // a click on a curve, without dragging, adds a node there
+          const added = insertAt(done.orig, done.closed, done.start, 10 / view.zoom), one = single()
+          if (added && one) { picked = new Set([added.index]); inserted = Date.now(); change(one, added.nodes, done.closed) }
+        }
       } else if (done?.mode === 'nodebox') {
         if (!done.moved && !done.had && !done.base.length) st.select([]) // second click on empty space leaves the shape
       }
@@ -845,7 +849,7 @@ export default function Canvas() {
       const st = useStore.getState(), p = view.viewToProject(local(e))
       if (st.tool === 'node') {
         const one = single(), v = one && toNodes(one)
-        if (!one || !v) return
+        if (!one || !v || Date.now() - inserted < 600) return // the first click already added a node
         const i = v.nodes.findIndex((n) => p.getDistance(new paper.Point(n[0], n[1])) * view.zoom < 9)
         if (i >= 0) return toggleKind(i) // double-click a node: corner <-> smooth
         const added = insertAt(v.nodes, v.closed, p, 7 / view.zoom) // double-click a curve: new node

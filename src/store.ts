@@ -21,6 +21,7 @@ export interface Shape {
   gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
   lineHeight?: number
   locked?: boolean
+  scene?: import('./tools/object3d/scene').Scene3D // re-editable 3D layer
   original?: string // image key from before background removal
   blur?: number
   shadow?: number

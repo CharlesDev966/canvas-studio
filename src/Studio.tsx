@@ -131,6 +131,8 @@ function FacetSection({ s }: { s: Shape }) {
   )
 }
 
+const Object3DPanel = lazy(() => import('./tools/object3d/Object3DPanel'))
+
 function Properties() {
   const fonts = useLibrary((l) => l.fonts)
   const google = useLibrary((l) => l.google)
@@ -168,6 +170,7 @@ function Properties() {
   return (
     <aside className={`${sheet} max-h-[40vh] p-4 md:left-auto md:right-3 md:w-60`}>
       <h2 className="mb-3 text-base font-semibold">Properties</h2>
+      {s?.scene && <Suspense fallback={null}><Object3DPanel key={s.id} shape={s} /></Suspense>}
       {!s ? <p className="text-muted">{selected.length ? `${selected.length} shapes selected.` : 'Select a shape to edit it.'}</p> : (
         <div key={s.id} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
@@ -402,6 +405,7 @@ export default function Studio() {
           <LayersPanel shift={shift} reorder={reorder} />
           <Library />
           <h2 className="mb-1 mt-4 font-semibold">Tools</h2>
+          <button onClick={() => import('./tools/object3d/layer').then((m) => m.addObject()).catch(() => alert('This browser could not start 3D.'))} className="mb-2 block w-full rounded-2xl bg-bg px-3 py-2 text-left">3D Object<span className="block text-xs text-muted">Re-editable 3D layer</span></button>
           <button onClick={() => setPaint3d(true)} className="mb-2 block w-full rounded-2xl bg-bg px-3 py-2 text-left">3D Paint<span className="block text-xs text-muted">Render 3D models onto the canvas</span></button>
           {([['/backdrop', 'Backdrop', 'Frame screenshots on gradients'], ['/bento', 'Bento Grid', 'Stats and images in one graphic'], ['/vector-trace', 'Vector Trace', 'Turn images into editable SVG'], ['/store-shots', 'Store Shots', 'App Store and Play screenshots'], ['/logo-grid', 'Logo Grid', 'Geometric logo maker']] as const).map(([to, name, about]) => (
             <Link key={to} to={to} className="mb-2 block rounded-2xl bg-bg px-3 py-2">{name}<span className="block text-xs text-muted">{about}</span></Link>

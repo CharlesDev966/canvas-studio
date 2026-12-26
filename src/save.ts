@@ -1,12 +1,13 @@
 import { useStore, Shape } from './store'
 import { useBoard, sizes } from './board'
 import { images } from './geometry'
+import { modelFiles } from './tools/object3d/scene'
 import { useLibrary, loadFont, Asset, Font } from './library'
 
 // page sizes that older saves stored by position
 const legacy = [[1080, 1080], [1290, 2796], [800, 600], [1080, 1350], [1080, 1920], [1920, 1080], [1280, 720], [1200, 630], [1050, 600], [2480, 3508]]
 
-interface Doc { shapes: Shape[]; images: [string, string][]; w?: number; h?: number; size?: number; assets?: Asset[]; fonts?: Font[] }
+interface Doc { models?: [string, string][]; shapes: Shape[]; images: [string, string][]; w?: number; h?: number; size?: number; assets?: Asset[]; fonts?: Font[] }
 
 const open = () => new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open('canvas-studio', 1)
@@ -24,6 +25,7 @@ export async function autosave() {
     req.onerror = () => reject(req.error)
   })
   if (doc) {
+    doc.models?.forEach(([k, v]) => modelFiles.set(k, v))
     await Promise.all(doc.images.map(async ([key, src]) => {
       const img = new Image()
       img.src = src
@@ -42,7 +44,7 @@ export async function autosave() {
     const { shapes } = useStore.getState()
     const { assets, fonts } = useLibrary.getState()
     const used = [...shapes, ...assets.flatMap((a) => a.shapes)].flatMap((s): [string, string][] => [s.image, s.original].flatMap((k): [string, string][] => (k ? [[k, images.get(k)!.src]] : [])))
-    db.transaction('doc', 'readwrite').objectStore('doc').put({ assets, fonts, shapes, images: used, w: useBoard.getState().w, h: useBoard.getState().h }, 'current')
+    db.transaction('doc', 'readwrite').objectStore('doc').put({ models: [...shapes, ...assets.flatMap((a) => a.shapes)].flatMap((s): [string, string][] => (s.scene?.file ? [[s.scene.file, modelFiles.get(s.scene.file)!]] : [])), assets, fonts, shapes, images: used, w: useBoard.getState().w, h: useBoard.getState().h }, 'current')
   }
   const later = () => { clearTimeout(timer); timer = window.setTimeout(write, 400) }
   useStore.subscribe((now, old) => { if (now.shapes !== old.shapes) later() })

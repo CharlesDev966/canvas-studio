@@ -20,6 +20,17 @@ async function renderCanvas(art: Art, scale: number): Promise<HTMLCanvasElement>
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h })
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0, w, h)
+    // Safari can report an SVG as ready before the pictures inside it are, so draw again shortly after
+    if (art.svg.includes('<image')) {
+      await new Promise((done) => setTimeout(done, 300))
+      ctx.clearRect(0, 0, w, h)
+      ctx.drawImage(image, 0, 0, w, h)
+    }
+    // never hand over an empty file
+    const pixels = ctx.getImageData(0, 0, w, h).data
+    let visible = false
+    for (let i = 3; i < pixels.length && !visible; i += 4) visible = pixels[i] > 0
+    if (!visible) throw new Error('empty')
     const fx = useFx.getState()
     if (fx.mode !== 'off') ctx.putImageData(applyFx(ctx.getImageData(0, 0, w, h), fx, scale, -art.x * scale, -art.y * scale), 0, 0)
     return canvas
@@ -65,7 +76,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
         const blob = format === 'GIF' ? gif(canvas) : await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('No PNG'))), 'image/png'))
         download(blob, `cloudie@${scale}x.${format.toLowerCase()}`)
       }
-    } catch { setError(`${format} export failed. Try a smaller scale.`) }
+    } catch (e) { setError((e as Error).message === 'empty' ? 'The export came out empty. Remove the picture, import it again and retry.' : `${format} export failed. Try a smaller scale.`) }
     setBusy(false)
   }
   const fx = mode === 'off' ? '' : ' Print effect included.'

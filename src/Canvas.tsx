@@ -870,6 +870,13 @@ export default function Canvas() {
         reader.onload = () => {
           const img = new Image()
           img.onload = () => {
+            const big = Math.max(img.width, img.height)
+            if (big > 2048 && file.type !== 'image/svg+xml') {
+              const small = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * 2048 / big), height: Math.round(img.height * 2048 / big) })
+              small.getContext('2d')!.drawImage(img, 0, 0, small.width, small.height)
+              img.src = small.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92) // loads again, then lands here small
+              return
+            }
             const w = img.width || 300, h = img.height || 300, k = Math.min(1, 600 / Math.max(w, h))
             const key = crypto.randomUUID()
             images.set(key, img)

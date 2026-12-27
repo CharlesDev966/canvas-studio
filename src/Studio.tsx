@@ -131,6 +131,8 @@ function FacetSection({ s }: { s: Shape }) {
   )
 }
 
+import { Box } from 'lucide-react'
+
 const Object3DPanel = lazy(() => import('./tools/object3d/Object3DPanel'))
 
 function Properties() {
@@ -171,6 +173,10 @@ function Properties() {
     <aside className={`${sheet} max-h-[40vh] p-4 md:left-auto md:right-3 md:w-60`}>
       <h2 className="mb-3 text-base font-semibold">Properties</h2>
       {s?.scene && <Suspense fallback={null}><Object3DPanel key={s.id} shape={s} /></Suspense>}
+      {shapes.some((i) => selected.includes(i.id) && !i.hidden && i.type !== 'image' && i.type !== 'frame') && (
+        <button className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2 text-white"
+          onClick={() => import('./tools/object3d/convert').then((m) => m.convertSelection()).catch((e: Error) => alert(e.message))}><Box size={16} />Extrude to 3D</button>
+      )}
       {!s ? <p className="text-muted">{selected.length ? `${selected.length} shapes selected.` : 'Select a shape to edit it.'}</p> : (
         <div key={s.id} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">

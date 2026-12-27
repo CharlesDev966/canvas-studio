@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js'
+import { extrudeModel } from './extrude'
 import { primitives } from '../paint3d/models'
 import { Scene3D, modelFiles } from './scene'
 
@@ -58,6 +59,7 @@ function dispose(root: THREE.Object3D) {
 }
 
 async function build(s: Scene3D): Promise<THREE.Object3D> {
+  if (s.extrude) return extrudeModel(s.extrude)
   if (s.file) {
     const data = await (await fetch(modelFiles.get(s.file)!)).arrayBuffer()
     if (s.model.toLowerCase().endsWith('.obj')) return new OBJLoader().parse(new TextDecoder().decode(data))
@@ -88,7 +90,7 @@ export function release() {
 }
 
 export async function renderScene(s: Scene3D, size = 512 * s.scale): Promise<string> {
-  const key = s.file ?? s.model
+  const key = s.extrude ? JSON.stringify(s.extrude) : s.file ?? s.model
   if (cache?.key !== key) {
     cache?.object.then(dispose).catch(() => {})
     cache = { key, object: build(s) }

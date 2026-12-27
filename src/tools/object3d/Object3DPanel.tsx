@@ -3,7 +3,14 @@ import type { Shape } from '../../store'
 import { images } from '../../geometry'
 import { renderScene, release, models, materials, lights } from './render'
 import { update } from './layer'
-import { Scene3D, modelFiles } from './scene'
+import { Scene3D, Extrusion, modelFiles } from './scene'
+
+const styles: [string, Partial<Extrusion>, string?][] = [
+  ['Flat Extrude', { style: 'flat', depth: 24, bevel: 0 }],
+  ['Rounded Bevel', { style: 'rounded', depth: 24, bevel: 6, segments: 8 }, 'Glossy'],
+  ['Puffy Sticker', { style: 'puffy', depth: 8, bevel: 14, segments: 12 }, 'Glossy'],
+  ['Neon Outline', { style: 'neon', bevel: 3 }]
+]
 
 const pill = (on: boolean) => `rounded-xl px-2 py-2 ${on ? 'bg-accent text-white' : 'bg-bg'}`
 const angles: [string, number, number][] = [['Front', 0, 0], ['Isometric', 35, 45], ['3/4 Hero', 12, 30], ['Top', 90, 0]]
@@ -52,6 +59,17 @@ export default function Object3DPanel({ shape }: { shape: Shape }) {
       <div className="grid grid-cols-2 gap-1">
         {angles.map(([n, rx, ry]) => <button key={n} className={pill(draft.rx === rx && draft.ry === ry)} onClick={() => apply({ rx, ry })}>{n}</button>)}
       </div>
+      {draft.extrude ? <>
+        <div className="grid grid-cols-2 gap-1">
+          {styles.map(([n, patch, material]) => <button key={n} className={pill(draft.extrude!.style === patch.style)} onClick={() => apply({ extrude: { ...draft.extrude!, ...patch }, material: material ?? draft.material })}>{n}</button>)}
+        </div>
+        {([['depth', 'Depth', 1, 100], ['bevel', draft.extrude.style === 'neon' ? 'Tube thickness' : 'Bevel', 0, 20], ['segments', 'Bevel smoothness', 4, 12]] as const)
+          .filter(([key]) => draft.extrude!.style === 'neon' ? key === 'bevel' : key === 'depth' || draft.extrude!.style !== 'flat').map(([key, name, min, max]) => (
+          <label key={key} className="block text-muted">{name}: {draft.extrude![key]}
+            <input type="range" className="w-full" min={min} max={max} value={draft.extrude![key]} onChange={(e) => setDraft({ ...draft, extrude: { ...draft.extrude!, [key]: e.target.valueAsNumber } })} onPointerUp={() => apply({})} onKeyUp={() => apply({})} />
+          </label>
+        ))}
+      </> : <>
       {group('Model', models, 'model')}
       <label className={`${pill(!!draft.file)} block cursor-pointer text-center`}>{draft.file ? draft.model : 'Import .glb / .gltf / .obj'}
         <input type="file" accept=".glb,.gltf,.obj" className="hidden" onChange={(e) => {
@@ -63,6 +81,7 @@ export default function Object3DPanel({ shape }: { shape: Shape }) {
           reader.readAsDataURL(file)
         }} />
       </label>
+      </>}
       {group('Material', materials, 'material')}
       <label className="flex items-center gap-2 text-muted">Colour
         <input type="color" value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })} onBlur={() => draft.color !== saved.color && apply({})} />

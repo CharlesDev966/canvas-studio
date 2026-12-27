@@ -52,6 +52,12 @@ async function parsers(s: Shape) {
 }
 
 export async function textToPath(s: Shape) {
+  const next = await outline(s)
+  useStore.getState().edit((all) => all.map((i) => (i.id === s.id ? next : i)))
+}
+
+// The text as a path layer, without changing the drawing
+export async function outline(s: Shape): Promise<Shape> {
   if (/[\u0590-\u08ff\u0900-\u109f\ufb1d-\ufefc]/.test(s.text ?? '')) throw new Error('Outlines are not supported for this script yet.')
   const fonts = await parsers(s)
   const size = s.size ?? 24, weight = s.weight ?? 400, gap = s.spacing ?? 0, lead = size * (s.lineHeight ?? 1.2)
@@ -84,5 +90,5 @@ export async function textToPath(s: Shape) {
   let centre = b.center.rotate(s.rotation, old)
   if (s.iso) centre = isoMatrix(s.iso, old).transform(centre)
   const next: Shape = { ...s, type: 'path', name: `${s.name} outlines`, d: pathData, fillRule: 'nonzero', text: undefined, x: centre.x - b.width / 2, y: centre.y - b.height / 2, width: b.width, height: b.height }
-  useStore.getState().edit((all) => all.map((i) => (i.id === s.id ? next : i)))
+  return next
 }

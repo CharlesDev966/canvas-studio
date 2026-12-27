@@ -92,6 +92,7 @@ export default function Paint3D({ onClose }: { onClose: () => void }) {
               }} />
             </label>
           </div>
+          <button className={`${pill(false)} w-full`} onClick={() => import('../object3d/convert').then((m) => m.convertSelection()).then(onClose, (e: Error) => setStatus(e.message))}>From 2D Selection (re-editable)</button>
           <h3 className="text-muted">SVG to 3D</h3>
           <div className="grid grid-cols-2 gap-2">
             <label className={`${pill(false)} cursor-pointer text-center`}>Import .svg

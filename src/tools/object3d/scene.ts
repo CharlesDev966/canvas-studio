@@ -1,5 +1,10 @@
 // Saved on the layer, so a placed 3D object can be re-posed later
+export interface Extrusion {
+  parts: { d: string; rule: string }[]
+  style: 'flat' | 'rounded' | 'puffy' | 'neon'; depth: number; bevel: number; segments: number
+}
 export interface Scene3D {
+  extrude?: Extrusion
   model: string; file?: string // key into modelFiles for imports
   rx: number; ry: number; zoom: number
   material: string; color: string; light: string; shadow: boolean; scale: number

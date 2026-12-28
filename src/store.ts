@@ -3,11 +3,17 @@ import { create } from 'zustand'
 import type { Facet } from './facet'
 import type { Aura } from './aura'
 
-export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node'
+export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node' | 'gradient'
 export type Plane = 'top' | 'left' | 'right'
 export type Point = { x: number; y: number }
+export interface Gradient {
+  radial: boolean; to: string
+  mid?: { color: string; at: number; alpha?: number }[]
+  alpha?: number; toAlpha?: number // opacity of the first and last stops
+  from?: Point; end?: Point // the gradient line, 0..1 across the box
+}
 export interface Shape {
-  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'node'> | 'path' | 'image'; name: string
+  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'node' | 'gradient'> | 'path' | 'image'; name: string
   x: number; y: number; width: number; height: number; rotation: number
   fill: string | null; stroke: string | null; strokeWidth: number
   points?: Point[] // pen only, normalised 0..1 within the box
@@ -18,7 +24,8 @@ export interface Shape {
   radius?: number
   fillRule?: 'nonzero' // glyph outlines overlap, so even-odd would punch holes
   aura?: Aura // replaces the flat or gradient fill while fill is set
-  gradient?: { radial: boolean; to: string; mid?: { color: string; at: number }[] }
+  gradient?: Gradient
+  shear?: number // horizontal skew in degrees
   lineHeight?: number
   locked?: boolean
   scene?: import('./tools/object3d/scene').Scene3D // re-editable 3D layer
@@ -48,6 +55,9 @@ interface State {
   tool: Tool; shapes: Shape[]; selected: string[]; snap: boolean
   past: string[]; future: string[] // JSON snapshots of shapes
   setTool: (tool: Tool) => void
+  gesture: string | null // drawing as it was when a scrub began
+  begin: () => void // everything until end() is one undo step
+  end: () => void
   select: (ids: string[]) => void
   toggleSnap: () => void
   live: (shapes: Shape[]) => void // no history, used mid-gesture
@@ -73,13 +83,22 @@ export const useStore = create<State>((set, get) => {
     if (before !== JSON.stringify(get().shapes)) set((s) => ({ past: [...s.past.slice(-99), before], future: [] }))
   }
   return {
-    tool: 'select', shapes: [], selected: [], snap: false, past: [], future: [],
+    tool: 'select', shapes: [], selected: [], snap: false, past: [], future: [], gesture: null,
+    begin: () => { if (get().gesture === null) set({ gesture: JSON.stringify(get().shapes) }) },
+    end: () => {
+      const before = get().gesture
+      if (before === null) return
+      last.key = ''
+      set({ gesture: null })
+      commit(before)
+    },
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     toggleSnap: () => set((s) => ({ snap: !s.snap })),
     live: (shapes) => set({ shapes }),
     commit,
     edit: (fn, key = '') => {
+      if (get().gesture !== null) return set((s) => ({ shapes: fn(s.shapes) }))
       const before = JSON.stringify(get().shapes), now = Date.now()
       const merge = key && key === last.key && now - last.at < 800
       last = { key, at: now }

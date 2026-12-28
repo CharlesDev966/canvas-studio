@@ -28,7 +28,7 @@ export function fit(nodes: N[], closed: boolean): Partial<Shape> {
   const path = pathOf(nodes, closed), b = path.bounds.clone(), w = b.width || 1, h = b.height || 1
   path.remove()
   return {
-    type: 'pen', x: b.x, y: b.y, width: b.width, height: b.height, rotation: 0, closed,
+    type: 'pen', x: b.x, y: b.y, width: b.width, height: b.height, rotation: 0, shear: undefined, closed,
     nodes: nodes.map((n) => [(n[0] - b.x) / w, (n[1] - b.y) / h, n[2] / w, n[3] / h, n[4] / w, n[5] / h, ...n.slice(6)]),
     points: undefined, radius: undefined, d: undefined
   }

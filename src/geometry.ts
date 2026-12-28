@@ -4,6 +4,7 @@ import { pathOf, absolute } from './pen'
 import { useStore, Shape, Plane } from './store'
 import { cssFamily } from './googleFonts'
 import { paintAura, grainCanvas } from './aura'
+import { fillGradient, settleGradient, localiseTextGradients, paint } from './gradient'
 
 export const hasAura = (s: Shape) => !!s.aura && !!s.fill && !s.facet && ['rectangle', 'ellipse', 'path', 'pen', 'frame'].includes(s.type)
 
@@ -14,6 +15,15 @@ const planes: Record<Plane, [number, number, number, number]> = {
 }
 export const isoMatrix = (plane: Plane, c: paper.Point) =>
   new paper.Matrix().translate(c).append(new paper.Matrix(...planes[plane], 0, 0)).translate(c.multiply(-1))
+
+// Box space to canvas: shear, then rotation, then the isometric plane, all about the centre
+export function shapeMatrix(s: Shape) {
+  const c = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
+  const m = s.iso ? isoMatrix(s.iso, c) : new paper.Matrix()
+  m.rotate(s.rotation, c)
+  if (s.shear) m.translate(c).append(new paper.Matrix(1, 0, -Math.tan(s.shear * Math.PI / 180), 1, 0, 0)).translate(c.multiply(-1))
+  return m
+}
 
 const shade = (c: paper.Color, f: number) => new paper.Color(c.red * f, c.green * f, c.blue * f, c.alpha)
 
@@ -190,14 +200,13 @@ export function makeFace(s: Shape): paper.Item {
       const clip = makeFace({ ...m, aura: undefined, x: s.x + m.x * s.width, y: s.y + m.y * s.height, width: m.width * s.width, height: m.height * s.height })
       item = new paper.Group({ children: [clip, raster], clipped: true })
     }
-    item.rotate(s.rotation, box.center)
+    item.transform(shapeMatrix({ ...s, iso: undefined }))
     return item
   }
   const box = new paper.Rectangle(s.x, s.y, Math.max(s.width, 0.1), Math.max(s.height, 0.1))
   if (s.facet) {
     const group = facetItem(s)
-    group.rotate(s.rotation, box.center)
-    if (s.iso) group.transform(isoMatrix(s.iso, box.center))
+    group.transform(shapeMatrix(s))
     return group
   }
   let item: paper.Item
@@ -218,10 +227,11 @@ export function makeFace(s: Shape): paper.Item {
     item.bounds = box
   }
   item.fillColor = s.fill ? new paper.Color(s.fill) : null
-  if (s.fill && s.gradient) item.fillColor = new paper.Color({
-    gradient: { stops: [[s.fill, 0], ...(s.gradient.mid ?? []).map((m) => [m.color, m.at]).sort((a, b) => Number(a[1]) - Number(b[1])), [s.gradient.to, 1]], radial: s.gradient.radial },
-    origin: s.gradient.radial ? box.center : box.leftCenter, destination: box.rightCenter
-  } as any)
+  if (s.fill && s.gradient) {
+    // extruded sides and other flat copies still need a plain colour underneath
+    item.fillColor = paint(s.fill, 1)
+    fillGradient(item, s)
+  }
   item.strokeColor = s.stroke ? new paper.Color(s.stroke) : null
   item.strokeWidth = s.strokeWidth
   if (s.type !== 'text') {
@@ -229,8 +239,8 @@ export function makeFace(s: Shape): paper.Item {
     item.strokeJoin = s.join ?? (s.type === 'pen' ? 'round' : 'miter')
   }
   if (hasAura(s)) item = auraFace(item as paper.PathItem, s)
-  item.rotate(s.rotation, box.center)
-  if (s.iso) item.transform(isoMatrix(s.iso, box.center))
+  item.transform(shapeMatrix(s))
+  if (s.fill && s.gradient) settleGradient(item, s)
   return item
 }
 
@@ -304,6 +314,7 @@ export function artworkSVG() {
   const b = group.strokeBounds
   const rendered = withKids(shapes, list.map((s) => s.id))
   const texts = shapes.filter((s) => s.type === 'text' && rendered.includes(s.id))
+  localiseTextGradients(group)
   const node = group.exportSVG({ precision: 2 }) as SVGElement
   group.remove()
   // inside a clipPath the winding rule is read from clip-rule, not fill-rule

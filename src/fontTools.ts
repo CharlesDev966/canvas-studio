@@ -1,7 +1,8 @@
 import paper from 'paper'
 import { useLibrary } from './library'
 import { useStore, Shape } from './store'
-import { textItem, isoMatrix } from './geometry'
+import { textItem, shapeMatrix } from './geometry'
+import { rebase } from './gradient'
 import { binary, cssFamily, facesFor } from './googleFonts'
 
 const base64 = (data: ArrayBuffer) => new Promise<string>((done) => {
@@ -85,10 +86,8 @@ export async function outline(s: Shape): Promise<Shape> {
   path.translate(new paper.Point(s.x, s.y))
   const b = path.bounds, pathData = path.pathData
   path.remove()
-  // rotation and isometry turn about the box centre, which has moved
-  const old = new paper.Point(s.x + s.width / 2, s.y + s.height / 2)
-  let centre = b.center.rotate(s.rotation, old)
-  if (s.iso) centre = isoMatrix(s.iso, old).transform(centre)
+  // shear, rotation and isometry turn about the box centre, which has moved
+  const centre = shapeMatrix(s).transform(b.center)
   const next: Shape = { ...s, type: 'path', name: `${s.name} outlines`, d: pathData, fillRule: 'nonzero', text: undefined, x: centre.x - b.width / 2, y: centre.y - b.height / 2, width: b.width, height: b.height }
-  return next
+  return rebase(s, next)
 }

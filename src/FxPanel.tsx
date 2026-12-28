@@ -11,7 +11,7 @@ export default function FxPanel() {
     </label>
   )
   return (
-    <section className="mt-4 space-y-2 border-t border-line pt-4">
+    <section className="space-y-2 border-t border-line pt-2">
       <h3 className="font-semibold">Surface & Print FX</h3>
       <div className="grid grid-cols-2 gap-1">
         {modes.map(([mode, label]) => (
@@ -33,7 +33,7 @@ export default function FxPanel() {
                 onChange={(e) => useFx.setState({ [key]: e.target.value } as Partial<Fx>)} />
             </label>
           ))}
-          <button className="text-accent" onClick={() => useFx.setState({ fg: fx.bg, bg: fx.fg })}>Swap</button>
+          <button className="text-muted" onClick={() => useFx.setState({ fg: fx.bg, bg: fx.fg })}>Swap</button>
         </div>
       </>}
     </section>

@@ -29,7 +29,7 @@ export default function SizeMenu() {
 
   return (
     <>
-      <button className="h-9 shrink-0 whitespace-nowrap rounded-2xl bg-bg px-3" aria-label="Canvas size"
+      <button className="h-6 shrink-0 whitespace-nowrap rounded-xl bg-bg px-2 tabular-nums" aria-label="Canvas size"
         onClick={() => { setWide(w > h); setDraft({ w: String(w), h: String(h) }); dialog.current!.showModal() }}>
         {w}×{h} ▾
       </button>

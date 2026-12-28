@@ -21,3 +21,28 @@ body { background:var(--bg); color:var(--fg); font:13px/1.4 "One UI Sans", Inter
 .studio input[type=color]::-moz-color-swatch { border:0 }
 /* iOS zooms the page when a focused field is under 16px */
 @media (pointer:coarse) { .studio input:not([type=range]):not([type=color]), .studio textarea, .studio select { font-size:16px } }
+
+/* Studio workspace: always dark, docked, compact. Scoped so the tool pages keep their own theme. */
+.affinity { --bg:#181818; --panel:#252526; --hover:#313133; --fg:#e4e4e4; --muted:#9a9a9e; --line:#363636; --accent:#3b82f6; color-scheme:dark; background:var(--bg); color:var(--fg); font-size:12px; line-height:1.35; font-variant-numeric:tabular-nums }
+.affinity .bar { display:flex; align-items:center; gap:4px; background:var(--panel); white-space:nowrap }
+.affinity .sep { width:1px; height:18px; margin:0 4px; flex:none; background:var(--line) }
+.affinity .btn { display:inline-flex; flex-shrink:0; align-items:center; justify-content:center; gap:4px; height:24px; padding:0 8px; border:1px solid var(--line); border-radius:3px; background:var(--hover); white-space:nowrap }
+.affinity .btn:hover:not(:disabled) { border-color:#4a4a4c }
+.affinity .btn:disabled { opacity:.4 }
+.affinity .btn.on, .affinity .icon.on { border-color:var(--accent); background:var(--accent); color:#fff }
+.affinity .icon { display:grid; flex:none; place-items:center; width:24px; height:24px; border-radius:3px }
+.affinity .icon:hover:not(:disabled):not(.on) { background:var(--hover) }
+.affinity .icon:disabled { opacity:.35 }
+.affinity .input, .affinity .field { height:24px; border:1px solid var(--line); border-radius:3px; background:var(--bg); outline:none }
+.affinity .input { padding:0 6px }
+.affinity .input:focus, .affinity .field:focus-within { border-color:var(--accent) }
+.affinity .field { display:flex; align-items:center; min-width:0; flex-shrink:0 }
+.affinity .scrub { padding:0 6px; line-height:22px; color:var(--muted); cursor:ew-resize; user-select:none; touch-action:none; white-space:nowrap }
+.affinity .field input { width:100%; min-width:0; background:transparent; outline:none }
+.affinity .swatch { width:24px; height:24px; flex:none; padding:0; border:0; background:none; cursor:pointer }
+.affinity input[type=range] { accent-color:#8a8a8e }
+.affinity :focus-visible { outline:1px solid var(--accent) }
+/* shared panels and dialogs built for the light theme lose their soft cards here */
+.affinity .rounded-md, .affinity .rounded-lg, .affinity .rounded-xl, .affinity .rounded-2xl, .affinity .rounded-3xl, .affinity .rounded-t-3xl { border-radius:3px }
+.affinity .shadow-xl, .affinity .shadow-lg { box-shadow:none }
+@media (pointer:coarse) { .affinity .input, .affinity .field input, .affinity textarea, .affinity select { font-size:16px } }

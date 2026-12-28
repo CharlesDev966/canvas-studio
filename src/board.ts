@@ -31,11 +31,7 @@ const read = (key: string) => { try { return localStorage.getItem(`cloudie:${key
 const write = (key: string, value: string) => { try { localStorage.setItem(`cloudie:${key}`, value) } catch { /* private mode */ } }
 
 // Interface preferences that survive a reload
-export const useView = create<{ wheel: 'zoom' | 'scroll'; bar: boolean }>(() => ({
-  wheel: read('wheel') === 'scroll' ? 'scroll' : 'zoom', // what a notched mouse wheel does
-  bar: read('bar') !== 'closed' // top bar expanded
+export const useView = create<{ wheel: 'zoom' | 'scroll' }>(() => ({
+  wheel: read('wheel') === 'scroll' ? 'scroll' : 'zoom' // what a notched mouse wheel does
 }))
-useView.subscribe((s, old) => {
-  if (s.wheel !== old.wheel) write('wheel', s.wheel)
-  if (s.bar !== old.bar) write('bar', s.bar ? 'open' : 'closed')
-})
+useView.subscribe((s, old) => { if (s.wheel !== old.wheel) write('wheel', s.wheel) })

@@ -27,10 +27,10 @@ export default function AutoOutline() {
     </label>
   )
   return (
-    <div className="absolute inset-x-0 top-[calc(5.5rem+env(safe-area-inset-top))] z-10 mx-auto flex w-max max-w-[94vw] items-center gap-3 rounded-3xl border border-line bg-panel px-3 py-2 shadow-xl shadow-black/10">
+    <div className="absolute inset-x-0 top-2 z-10 mx-auto flex w-max max-w-[94vw] items-center gap-3 border border-line bg-panel px-3 py-1">
       {slider('Edge', edge, 5, 150, setEdge)}
       {slider('Detail', detail, 1, 10, setDetail)}
-      <button className="shrink-0 rounded-2xl bg-accent px-3 py-2 text-white disabled:opacity-50" disabled={busy} onClick={run}>{busy ? 'Tracing…' : 'Auto outline'}</button>
+      <button className="btn" disabled={busy} onClick={run}>{busy ? 'Tracing…' : 'Auto outline'}</button>
     </div>
   )
 }

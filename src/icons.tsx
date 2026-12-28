@@ -10,6 +10,7 @@ export const paths = {
   moon: 'M20 14A8 8 0 0110 4a8 8 0 1010 10z',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   props: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6',
+  gradient: 'M4 4h16v16H4zM4 20L20 4',
   pencil: 'M3 17c4-8 6 4 10-3s5-6 8-9',
   node: 'M6 3l13 9-6 1-3 6z', // canvas cursor
   frame: 'M7 3v18M17 3v18M3 7h18M3 17h18',

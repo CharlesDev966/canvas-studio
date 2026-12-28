@@ -56,7 +56,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
         <div draggable={!!lead} onDragStart={(e) => e.dataTransfer.setData('text/plain', lead!.id)} onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); reorder(e.dataTransfer.getData('text/plain'), lead?.id ?? ids[0]) }}
           style={{ paddingLeft: 4 + depth * 14 }}
-          className={`group flex h-8 items-center gap-1 rounded-lg ${active ? 'bg-[color-mix(in_srgb,var(--accent)_13%,transparent)]' : 'hover:bg-bg'}`}>
+          className={`group flex h-6 items-center gap-1 ${active ? 'bg-[color-mix(in_srgb,var(--accent)_13%,transparent)]' : 'hover:bg-bg'}`}>
           {children ? <button className={iconButton} aria-label={open ? 'Collapse' : 'Expand'} aria-expanded={open} onClick={() => setClosed(open ? [...closed, key] : closed.filter((k) => k !== key))}><Svg name={open ? 'open' : 'right'} /></button> : <span className="w-6 shrink-0" />}
           <span className={`flex min-w-0 flex-1 items-center gap-2 ${hidden ? 'opacity-40' : ''}`}>
             <Svg name={icon} />
@@ -97,8 +97,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
   )
   return (
     <section>
-      <div className="flex items-center justify-between gap-2 p-1">
-        <h2 className="text-base font-semibold">Layers</h2>
+      <div className="flex items-center justify-end">
         <div className="flex">
           {tool('add', 'Group selected', selected.length < 2, () => patch(selected, { group: crypto.randomUUID() }))}
           {tool('up', 'Move up', !selected.length, () => shift(selected, 1))}

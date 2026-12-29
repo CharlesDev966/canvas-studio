@@ -30,7 +30,7 @@ export default function Overlay() {
   const rect = drag && new paper.Rectangle(drag.a, drag.b)
   return (
     <div className={`absolute inset-0 overflow-hidden ${tool === 'slice' ? 'cursor-crosshair touch-none' : 'pointer-events-none'}`}
-      onWheel={(e) => document.querySelector('canvas')?.dispatchEvent(new WheelEvent('wheel', e.nativeEvent))}
+      onWheel={(e) => document.querySelector('canvas.touch-none')?.dispatchEvent(new WheelEvent('wheel', e.nativeEvent))}
       onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag({ a: at(e), b: at(e) }) }}
       onPointerMove={(e) => drag && setDrag({ a: drag.a, b: at(e) })}
       onPointerUp={() => { if (rect && rect.width > 2 && rect.height > 2) addSlice({ x: rect.x, y: rect.y, w: rect.width, h: rect.height }); setDrag(null) }}>

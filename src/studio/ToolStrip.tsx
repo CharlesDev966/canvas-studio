@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { MousePointer2, Spline, PenTool, Pencil, Type, Blend, Square, Circle, Frame, Triangle, ImagePlus } from 'lucide-react'
+import { MousePointer2, Spline, PenTool, Pencil, Type, Blend, Square, Circle, Frame, Triangle, ImagePlus, Scan } from 'lucide-react'
 import { useStore, type Tool } from '../store'
 
 export const tools: { id: Tool; name: string; key: string; Icon: typeof Square; hint: string }[] = [
   { id: 'select', name: 'Move', key: 'V', Icon: MousePointer2, hint: 'Drag to move · Shift add to selection · Alt drag to copy · Space pan' },
-  { id: 'node', name: 'Node', key: 'A', Icon: Spline, hint: 'Drag a curve to bend · double-click node: corner/smooth · Shift add · Alt one handle' },
+  { id: 'node', name: 'Node', key: 'A', Icon: Spline, hint: 'Drag a curve to bend · double-click node: sharp/smooth · Shift add · Alt one handle' },
+  { id: 'corner', name: 'Corner', key: 'C', Icon: Scan, hint: 'Drag a dot inward to round · Shift pick several · Delete squares off · red means at maximum' },
   { id: 'pen', name: 'Pen', key: 'P', Icon: PenTool, hint: 'Click for corners, drag for curves · Shift 45° · Alt break handle · Enter finish' },
   { id: 'pencil', name: 'Pencil', key: 'B', Icon: Pencil, hint: 'Drag to draw freehand' },
   { id: 'text', name: 'Text', key: 'T', Icon: Type, hint: 'Click to place text' },

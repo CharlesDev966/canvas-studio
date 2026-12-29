@@ -1,5 +1,4 @@
 import paper from 'paper'
-import { makeFace } from './geometry'
 import type { Shape } from './store'
 
 // x, y, inX, inY, outX, outY (handles are relative), then an optional node type
@@ -10,7 +9,7 @@ const long = (n: N, k: 2 | 4) => Math.hypot(n[k], n[k + 1]) > 1e-6
 
 // Shapes that never stored a type are read from their handles
 export function kindOf(n: N): number {
-  if (n[6] !== undefined) return n[6]
+  if (typeof n[6] === 'number' && n[6] >= 0) return n[6]
   const a = Math.hypot(n[2], n[3]), b = Math.hypot(n[4], n[5])
   if (a < 1e-6 || b < 1e-6) return CORNER
   return n[2] * n[4] + n[3] * n[5] < 0 && Math.abs(n[2] * n[5] - n[3] * n[4]) < 1e-3 * a * b ? SMOOTH : CORNER
@@ -30,23 +29,12 @@ export function fit(nodes: N[], closed: boolean): Partial<Shape> {
   return {
     type: 'pen', x: b.x, y: b.y, width: b.width, height: b.height, rotation: 0, shear: undefined, closed,
     nodes: nodes.map((n) => [(n[0] - b.x) / w, (n[1] - b.y) / h, n[2] / w, n[3] / h, n[4] / w, n[5] / h, ...n.slice(6)]),
-    points: undefined, radius: undefined, d: undefined
+    points: undefined, radius: undefined, d: undefined, extras: undefined
   }
 }
 
 export const absolute = (s: Shape): N[] => s.nodes!.map((n) =>
   [s.x + n[0] * s.width, s.y + n[1] * s.height, n[2] * s.width, n[3] * s.height, n[4] * s.width, n[5] * s.height, ...n.slice(6)])
-
-// Editable anchors for any single-outline vector shape, with rotation baked in
-export function toNodes(s: Shape): { nodes: N[]; closed: boolean } | null {
-  if (!['pen', 'path', 'rectangle', 'ellipse'].includes(s.type) || s.iso || s.extrude || s.facet) return null
-  const item = makeFace(s)
-  const path = item instanceof paper.CompoundPath && item.children.length === 1 ? item.children[0] : item
-  const out = path instanceof paper.Path ? { nodes: read(path), closed: path.closed } : null
-  item.remove()
-  if (out && s.type === 'pen' && s.nodes?.length === out.nodes.length) s.nodes.forEach((n, i) => { if (n[6] !== undefined) out.nodes[i].push(n[6]) })
-  return out
-}
 
 export function insertAt(nodes: N[], closed: boolean, at: paper.Point, reach: number) {
   const path = pathOf(nodes, closed), loc = path.getNearestLocation(at)
@@ -68,20 +56,20 @@ export function constrain(v: paper.Point) {
   return new paper.Point({ length: v.length, angle: a })
 }
 
-// Outline, handles and anchors: diamonds are corners, squares smooth, circles auto-smooth
-export function overlay(nodes: N[], closed: boolean, picked: Set<number>, zoom: number) {
-  const accent = new paper.Color('#2563eb'), white = new paper.Color('#fff')
+// Outline and anchors: squares are sharp, circles smooth. Handles show on picked nodes only.
+export function overlay(nodes: N[], closed: boolean, picked: Set<number>, zoom: number, first = 0) {
+  const accent = new paper.Color('#3B82F6'), white = new paper.Color('#fff')
   const style = (i: paper.Item, fill: paper.Color | null) => { i.strokeColor = accent; i.strokeWidth = 1 / zoom; i.fillColor = fill }
   style(pathOf(nodes, closed), null)
   nodes.forEach((n, i) => {
-    const p = new paper.Point(n[0], n[1])
-    for (const k of [2, 4]) if (n[k] || n[k + 1]) {
+    const p = new paper.Point(n[0], n[1]), on = picked.has(first + i)
+    if (on) for (const k of [2, 4]) if (n[k] || n[k + 1]) {
       const h = p.add(new paper.Point(n[k], n[k + 1]))
       style(new paper.Path.Line(p, h), null)
-      style(new paper.Path.Circle(h, 3.5 / zoom), white)
+      style(new paper.Path.Circle(h, 3 / zoom), white)
     }
-    const r = 4 / zoom, fill = picked.has(i) ? accent : white
-    if (n[2] || n[3] || n[4] || n[5]) style(new paper.Path.Circle(p, r * 1.1), fill)
+    const r = 3 / zoom, fill = on ? accent : white
+    if (n[2] || n[3] || n[4] || n[5]) style(new paper.Path.Circle(p, r), fill)
     else style(new paper.Path.Rectangle(new paper.Rectangle(p.x - r, p.y - r, 2 * r, 2 * r)), fill)
   })
 }

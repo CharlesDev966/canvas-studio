@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { applyOutline } from './outline'
-import { toNodes } from './pen'
+import { toSubs } from './vector'
 import { useStore } from './store'
 
 // Shown in the node tool when there is a picture to trace
@@ -12,7 +12,7 @@ export default function AutoOutline() {
   if (tool !== 'node' || selected.length !== 1) return null
   const one = shapes.find((s) => s.id === selected[0])
   if (!one) return null
-  const path = one.type !== 'image' && toNodes(one) ? one : undefined
+  const path = one.type !== 'image' && toSubs(one) ? one : undefined
   // the selected picture, or the top picture under the selected path
   const image = one.type === 'image' ? one : path && [...shapes].reverse().find((s) => s.type === 'image' && !s.hidden &&
     path.x < s.x + s.width && path.x + path.width > s.x && path.y < s.y + s.height && path.y + path.height > s.y)

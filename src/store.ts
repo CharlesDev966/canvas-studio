@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import type { Facet } from './facet'
 import type { Aura } from './aura'
 
-export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node' | 'gradient'
+export type Tool = 'select' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'facet' | 'frame' | 'pencil' | 'node' | 'gradient' | 'corner'
 export type Plane = 'top' | 'left' | 'right'
 export type Point = { x: number; y: number }
 export interface Gradient {
@@ -13,12 +13,14 @@ export interface Gradient {
   from?: Point; end?: Point // the gradient line, 0..1 across the box
 }
 export interface Shape {
-  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'node' | 'gradient'> | 'path' | 'image'; name: string
+  id: string; type: Exclude<Tool, 'select' | 'facet' | 'pencil' | 'node' | 'gradient' | 'corner'> | 'path' | 'image'; name: string
   x: number; y: number; width: number; height: number; rotation: number
   fill: string | null; stroke: string | null; strokeWidth: number
   points?: Point[] // pen only, normalised 0..1 within the box
   text?: string
-  d?: string // boolean result, fitted to the box when drawn
+  d?: string // several contours or a boolean result, fitted to the box when drawn
+  extras?: number[][] // per node of d: kind, corner radius, corner type
+  compound?: 'Unite' | 'Subtract' | 'Intersect' | 'Exclude' // members of a group combined when drawn
   hidden?: boolean
   group?: string
   radius?: number

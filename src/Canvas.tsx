@@ -3,7 +3,10 @@ import paper from 'paper'
 import { useStore, Shape, Point } from './store'
 import { facetShape } from './facet'
 import { makeItem, boundsOf, shapeMatrix, images, owners, render, withKids, hasAura } from './geometry'
-import { N, pathOf, read, fit as fitNodes, toNodes, insertAt, constrain, overlay, kindOf, convert, dragHandle, bend, relax, CORNER, SMOOTH, SYMMETRIC, AUTO } from './pen'
+import { N, pathOf, fit as fitNodes, constrain, overlay, kindOf, dragHandle, bend, CORNER, SMOOTH, SYMMETRIC, AUTO } from './pen'
+import { limit, type Sub } from './corners'
+import { toSubs, locate, flat, unflat, rewrite, convertNodes, relaxAll, deleteNodes, insertBetween, addNodeAt, nearestCurve, breakAt, closeCurves, smoothCurves, canCorner, cornersOf, setCorners } from './vector'
+import { useCorners } from './studio/corners'
 import { applyFx, useFx } from './fx'
 import { useBoard, useView } from './board'
 import { paths } from './icons'
@@ -151,8 +154,9 @@ export default function Canvas() {
       | { mode: 'marquee'; start: paper.Point; end: paper.Point; base: string[] }
       | { mode: 'draw'; id: string; before: string; start: paper.Point; trail: paper.Point[] }
       | { mode: 'anchor'; index: number; closing: boolean }
-      | { mode: 'node'; id: string; index: number; part: 0 | 2 | 4; orig: N[]; closed: boolean; before: string; start: paper.Point; changed: boolean; keep: number[] }
-      | { mode: 'segment'; id: string; index: number; time: number; orig: N[]; closed: boolean; before: string; start: paper.Point; changed: boolean }
+      | { mode: 'node'; id: string; index: number; part: 0 | 2 | 4; orig: Sub[]; shape: Shape; before: string; start: paper.Point; changed: boolean; keep: number[] }
+      | { mode: 'segment'; id: string; sub: number; index: number; time: number; orig: Sub[]; shape: Shape; before: string; start: paper.Point; changed: boolean }
+      | { mode: 'corner'; orig: Shape; targets: number[]; radius: number; axis: paper.Point; factor: number; before: string; start: paper.Point; moved: boolean }
       | { mode: 'nodebox'; id: string; nodes: N[]; start: paper.Point; end: paper.Point; base: number[]; had: boolean; moved: boolean }
       | null = null
     let pen: N[] | null = null, picked = new Set<number>(), pickedFor = ''
@@ -229,6 +233,48 @@ export default function Canvas() {
       const v = p.subtract(from)
       return from.add(new paper.Point({ length: v.length, angle: Math.round(v.angle / 15) * 15 }))
     }
+    // Where each corner's dot sits, in canvas space
+    const cornerDots = (s: Shape) => {
+      const found = canCorner(s) && !s.locked ? cornersOf(s) : null
+      if (!found) return null
+      const m = shapeMatrix(s), px = 1 / view.zoom
+      return {
+        ...found,
+        dots: found.list.map((c) => {
+          const depth = c.type === 0 ? c.r / Math.sin(c.angle / 2) : c.r
+          const at = m.transform(c.at), dot = m.transform(c.at.add(c.bisector.multiply(Math.max(14 * px, depth))))
+          // a dot and its radius stop where the corner can grow no further
+          const { s: k, i } = locate(found.subs, c.index)
+          const full = c.r > 0 && !!limit(found.subs[k], new Map([[i, { r: c.r + 1, type: c.type }]])).get(i)?.full
+          return { ...c, vertex: at, dot, full }
+        })
+      }
+    }
+    const drawCorners = (s: Shape) => {
+      const found = cornerDots(s)
+      if (!found) return
+      const px = 1 / view.zoom
+      ui.activate()
+      for (const sub of found.subs) {
+        const path = pathOf(sub.nodes, sub.closed)
+        path.transform(shapeMatrix(s))
+        path.strokeColor = new paper.Color('#3B82F6')
+        path.strokeWidth = px
+        path.dashArray = [4 * px, 3 * px]
+      }
+      for (const c of found.dots) {
+        const colour = new paper.Color(c.full ? '#ef4444' : '#3B82F6'), on = picked.has(c.index)
+        const stem = new paper.Path.Line(c.vertex, c.dot)
+        stem.strokeColor = colour
+        stem.strokeWidth = px
+        const dot = new paper.Path.Circle(c.dot, 4.5 * px)
+        dot.fillColor = on ? colour : new paper.Color('#fff')
+        dot.strokeColor = colour
+        dot.strokeWidth = 2 * px
+      }
+      artLayer.activate()
+    }
+
     // Handles live on their own layer, which export and effects never read
     const artLayer = paper.project.activeLayer
     const ui = new paper.Layer()
@@ -277,13 +323,21 @@ export default function Canvas() {
       const tool = useStore.getState().tool
       if (!space) canvas.style.cursor = cursorFor(tool)
       if (tool !== 'pen' && pen) { const nodes = pen; pen = null; queueMicrotask(() => commitPen(nodes, false)) }
-      const editing = tool === 'node' && selected.length === 1 ? shapes.find((s) => s.id === selected[0] && !s.hidden) : undefined
-      const vector = editing && toNodes(editing)
-      if ((editing?.id ?? '') !== pickedFor) { picked = new Set(); pickedFor = editing?.id ?? '' }
-      if (vector) {
-        picked = new Set([...picked].filter((i) => i < vector.nodes.length))
-        overlay(vector.nodes, vector.closed, picked, view.zoom)
+      const editing = (tool === 'node' || tool === 'corner') && selected.length === 1 ? shapes.find((s) => s.id === selected[0] && !s.hidden) : undefined
+      const key = editing ? `${tool} ${editing.id}` : ''
+      if (key !== pickedFor) { picked = new Set(); pickedFor = key }
+      const subs = editing && tool === 'node' ? toSubs(editing) : null
+      if (subs) {
+        const total = flat(subs).length
+        picked = new Set([...picked].filter((i) => i < total))
+        ui.activate()
+        let first = 0
+        for (const sub of subs) { overlay(sub.nodes, sub.closed, picked, view.zoom, first); first += sub.nodes.length }
+        artLayer.activate()
       }
+      if (editing && tool === 'corner') drawCorners(editing)
+      const shared = tool === 'corner' ? [...picked] : []
+      if (shared.join() !== useCorners.getState().picked.join()) useCorners.setState({ picked: shared })
       if (pen) {
         const snapped = cursor && nearStart(cursor)
         if (cursor && drag?.mode !== 'anchor') {
@@ -299,7 +353,7 @@ export default function Canvas() {
           ring.strokeWidth = 1 / view.zoom
         }
       }
-      const chosen = tool === 'node' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)
+      const chosen = tool === 'node' || tool === 'corner' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)
       chosen.forEach((s) => {
         const box = new paper.Rectangle(s.x, s.y, s.width, s.height)
         const outline = new paper.Path.Rectangle(box)
@@ -392,34 +446,31 @@ export default function Canvas() {
         return
       }
       if (st.tool === 'node') {
-        const one = single(), v = one && toNodes(one)
-        if (one && v) {
-          const reach = e.pointerType === 'touch' ? 22 : 9, nodes = v.nodes, before = JSON.stringify(st.shapes)
-          const begin = (index: number, part: 0 | 2 | 4) => {
-            drag = { mode: 'node', id: one.id, index, part, orig: nodes, closed: v.closed, before, start: p, changed: false, keep: [...picked] }
-            draw()
-          }
-          // the closest anchor or handle wins, with a little preference for anchors
+        const one = single(), subs = one && !one.locked && toSubs(one)
+        if (one && subs) {
+          const reach = e.pointerType === 'touch' ? 22 : 9, nodes = flat(subs), before = JSON.stringify(st.shapes)
+          // the closest anchor or visible handle wins, with a little preference for anchors
           const found = nodes.flatMap((n, i) => ([[0, n[0], n[1]], [2, n[0] + n[2], n[1] + n[3]], [4, n[0] + n[4], n[1] + n[5]]] as [0 | 2 | 4, number, number][])
-            .filter(([part]) => !part || n[part] || n[part + 1])
+            .filter(([part]) => !part || (picked.has(i) && (n[part] || n[part + 1])))
             .map(([part, x, y]) => ({ i, part, d: p.getDistance(new paper.Point(x, y)) * view.zoom - (part ? 0 : 3) })))
             .filter((c) => c.d < reach).sort((x, y) => x.d - y.d)[0]
           if (found) {
-            if (found.part) picked = new Set([found.i])
-            else if (e.ctrlKey || e.metaKey) { toggleKind(found.i); return }
-            else if (e.shiftKey) {
-              picked = new Set(picked)
-              if (picked.has(found.i)) { picked.delete(found.i); draw(); return }
-              picked.add(found.i)
-            } else if (!picked.has(found.i)) picked = new Set([found.i])
-            return begin(found.i, found.part)
+            if (!found.part) {
+              if (e.ctrlKey || e.metaKey) { toggleKind(found.i); return }
+              if (e.shiftKey) {
+                picked = new Set(picked)
+                if (picked.has(found.i)) { picked.delete(found.i); draw(); return }
+                picked.add(found.i)
+              } else if (!picked.has(found.i)) picked = new Set([found.i])
+            }
+            drag = { mode: 'node', id: one.id, index: found.i, part: found.part, orig: subs, shape: one, before, start: p, changed: false, keep: [...picked] }
+            draw()
+            return
           }
           // a curve: drag to bend it
-          const outline = pathOf(nodes, v.closed), where = outline.getNearestLocation(p)
-          const onCurve = where && where.point.getDistance(p) * view.zoom < reach - 2 ? { index: where.curve.index, time: where.time } : null
-          outline.remove()
-          if (onCurve) {
-            drag = { mode: 'segment', id: one.id, ...onCurve, orig: nodes, closed: v.closed, before, start: p, changed: false }
+          const curve = nearestCurve(subs, p)
+          if (curve && curve.distance * view.zoom < reach - 2) {
+            drag = { mode: 'segment', id: one.id, sub: curve.sub, index: curve.index, time: curve.time, orig: subs, shape: one, before, start: p, changed: false }
             return
           }
           const other = hit(p, st.shapes)
@@ -430,6 +481,37 @@ export default function Canvas() {
         }
         const s = hit(p, st.shapes)
         st.select(s ? [s.id] : [])
+        return
+      }
+      if (st.tool === 'corner') {
+        const one = single(), found = one && cornerDots(one)
+        if (one && found) {
+          const reach = e.pointerType === 'touch' ? 22 : 9
+          const c = found.dots.map((c) => ({ c, d: Math.min(c.dot.getDistance(p), c.vertex.getDistance(p)) * view.zoom }))
+            .filter((x) => x.d < reach).sort((x, y) => x.d - y.d)[0]?.c
+          if (c) {
+            if (e.shiftKey) {
+              picked = new Set(picked)
+              if (picked.has(c.index)) { picked.delete(c.index); draw(); return }
+              picked.add(c.index)
+            } else if (!picked.has(c.index)) picked = new Set([c.index])
+            drag = { mode: 'corner', orig: one, targets: [...picked], radius: c.r, axis: c.bisector, factor: c.type === 0 ? Math.sin(c.angle / 2) : 1, before: JSON.stringify(st.shapes), start: shapeMatrix(one).inverted().transform(p), moved: false }
+            draw()
+            return
+          }
+        }
+        const other = hit(p, st.shapes)
+        if (other && other.id !== one?.id) { st.select([other.id]); return }
+        if (one && found) {
+          // marquee over the corners
+          const nodes: N[] = []
+          for (let i = 0; i < flat(found.subs).length; i++) nodes.push([NaN, NaN])
+          found.dots.forEach((c) => { nodes[c.index] = [c.vertex.x, c.vertex.y] })
+          drag = { mode: 'nodebox', id: one.id, nodes, start: p, end: p, base: e.shiftKey ? [...picked] : [], had: picked.size > 0, moved: false }
+          if (!e.shiftKey) { picked = new Set(); draw() }
+          return
+        }
+        st.select(other ? [other.id] : [])
         return
       }
       const g = ramp()
@@ -539,10 +621,10 @@ export default function Canvas() {
         return
       }
       if (drag.mode === 'node') {
-        const { id, index, part, orig, closed, start, keep } = drag
+        const { id, index, part, orig, shape, start, keep } = drag
         if (!drag.changed && p.getDistance(start) * view.zoom < 3) return
         drag.changed = true
-        let nodes = orig.map((n) => [...n])
+        const nodes = flat(orig).map((n) => [...n])
         if (!part) {
           let d = p.subtract(start)
           if (e.shiftKey) d = constrain(d)
@@ -552,15 +634,25 @@ export default function Canvas() {
           if (e.shiftKey) v = constrain(v)
           dragHandle(nodes[index], part, v, e.altKey)
         }
-        nodes = relax(nodes, closed)
-        st.live(st.shapes.map((s) => s.id === id ? rebase(s, { ...s, ...fitNodes(nodes, closed) } as Shape) : s))
+        const next = rewrite(shape, relaxAll(unflat(orig, nodes)))
+        st.live(st.shapes.map((s) => s.id === id ? next : s))
         return
       }
       if (drag.mode === 'segment') {
-        const { id, index, time, orig, closed, start } = drag
+        const { id, sub, index, time, orig, shape, start } = drag
         if (!drag.changed && p.getDistance(start) * view.zoom < 3) return
         drag.changed = true
-        st.live(st.shapes.map((s) => s.id === id ? rebase(s, { ...s, ...fitNodes(bend(orig, closed, index, time, p.subtract(start)), closed) } as Shape) : s))
+        const next = rewrite(shape, orig.map((x, k) => k === sub ? { closed: x.closed, nodes: bend(x.nodes, x.closed, index, time, p.subtract(start)) } : x))
+        st.live(st.shapes.map((s) => s.id === id ? next : s))
+        return
+      }
+      if (drag.mode === 'corner') {
+        const { orig, targets, radius, axis, factor, start } = drag
+        const delta = shapeMatrix(orig).inverted().transform(p).subtract(start)
+        if (!drag.moved && delta.length * view.zoom < 3) return
+        drag.moved = true
+        const next = setCorners(orig, targets, { r: Math.max(0, radius + delta.dot(axis) * factor) }).shape
+        st.live(st.shapes.map((s) => s.id === orig.id ? next : s))
         return
       }
       if (drag.mode === 'nodebox') {
@@ -629,9 +721,11 @@ export default function Canvas() {
         if (done.changed) st.commit(done.before)
         else if (done.mode === 'segment') {
           // a click on a curve, without dragging, adds a node there
-          const added = insertAt(done.orig, done.closed, done.start, 10 / view.zoom), one = single()
-          if (added && one) { picked = new Set([added.index]); inserted = Date.now(); change(one, added.nodes, done.closed) }
+          const added = addNodeAt(done.orig, done.start, 10 / view.zoom), one = single()
+          if (added && one) { picked = new Set([added.index]); inserted = Date.now(); change(one, added.subs) }
         }
+      } else if (done?.mode === 'corner') {
+        if (done.moved) st.commit(done.before)
       } else if (done?.mode === 'nodebox') {
         if (!done.moved && !done.had && !done.base.length) st.select([]) // second click on empty space leaves the shape
       }
@@ -786,6 +880,16 @@ export default function Canvas() {
           e.preventDefault(); pen.pop(); if (!pen.length) pen = null; draw(); return
         }
       }
+      if (st.tool === 'corner') {
+        if (e.key === 'Escape') { if (picked.size) { picked = new Set(); draw() } else st.setTool('select'); return }
+        // Delete squares off the picked corners instead of removing the whole shape
+        const one = single()
+        if ((e.key === 'Delete' || e.key === 'Backspace') && one && canCorner(one)) {
+          e.preventDefault()
+          if (picked.size) st.edit((all) => all.map((s) => s.id === one.id ? setCorners(s, [...picked], { r: 0 }).shape : s))
+          return
+        }
+      }
       if (st.tool === 'node') {
         const mod = e.ctrlKey || e.metaKey
         if (e.key === 'Escape') { if (picked.size) { picked = new Set(); draw() } else st.setTool('select'); return }
@@ -796,11 +900,12 @@ export default function Canvas() {
         const kind = e.shiftKey && !mod ? ({ c: 'corner', s: 'smooth', y: 'symmetric', a: 'auto' } as Record<string, string>)[key] : undefined
         if (kind) { e.preventDefault(); nodeAction(kind); return }
         const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
-        const one = single(), v = one && toNodes(one)
-        if (step && picked.size && one && v) {
+        const one = single(), subs = one && toSubs(one)
+        if (step && picked.size && one && subs) {
           e.preventDefault()
-          const n = e.shiftKey ? 10 : 1, nodes = relax(v.nodes.map((q, i) => picked.has(i) ? [q[0] + step[0] * n, q[1] + step[1] * n, ...q.slice(2)] : q), v.closed)
-          st.edit((all) => all.map((s) => s.id === one.id ? rebase(s, { ...s, ...fitNodes(nodes, v.closed) } as Shape) : s), 'nodes' + one.id)
+          const n = e.shiftKey ? 10 : 1
+          const nodes = flat(subs).map((q, i) => picked.has(i) ? [q[0] + step[0] * n, q[1] + step[1] * n, ...q.slice(2)] : q)
+          change(one, relaxAll(unflat(subs, nodes)), 'nodes' + one.id)
           return
         }
       }
@@ -848,14 +953,14 @@ export default function Canvas() {
         if (key === 'g') {
           e.preventDefault()
           const group = e.shiftKey ? undefined : crypto.randomUUID()
-          if (e.shiftKey || st.selected.length > 1) st.edit((all) => all.map((s) => st.selected.includes(s.id) ? { ...s, group } : s))
+          if (e.shiftKey || st.selected.length > 1) st.edit((all) => all.map((s) => st.selected.includes(s.id) ? { ...s, group, compound: undefined } : s))
         }
         if (key === 'z' || key === 'y') { e.preventDefault(); key === 'y' || e.shiftKey ? st.redo() : st.undo() }
         if (key === 'a') { e.preventDefault(); st.select(st.shapes.filter((i) => !i.hidden && !i.locked).map((i) => i.id)) }
         return
       }
       if (e.altKey) return
-      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', b: 'pencil', n: 'node', a: 'node', t: 'text', f: 'frame', l: 'facet', g: 'gradient' } as const)[e.key.toLowerCase() as 'v']
+      const tool = ({ v: 'select', r: 'rectangle', o: 'ellipse', p: 'pen', b: 'pencil', n: 'node', a: 'node', t: 'text', f: 'frame', l: 'facet', g: 'gradient', c: 'corner' } as const)[e.key.toLowerCase() as 'v']
       if (tool) st.setTool(tool)
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selected.length) {
         const gone = withKids(st.shapes, st.selected)
@@ -893,39 +998,37 @@ export default function Canvas() {
     const unsubscribeBoard = useBoard.subscribe((now, old) => { if (now.w !== old.w || now.h !== old.h) fit(); draw() })
 
     // Node actions come from the bar, the keyboard and double-clicks. Nothing picked means every node.
-    const change = (one: Shape, nodes: N[], closed: boolean, key = '') =>
-      useStore.getState().edit((all) => all.map((s) => s.id === one.id ? rebase(s, { ...s, ...fitNodes(nodes, closed) } as Shape) : s), key)
+    const change = (one: Shape, subs: Sub[], key = '') =>
+      useStore.getState().edit((all) => all.map((s) => s.id === one.id ? rewrite(s, subs) : s), key)
     const toggleKind = (i: number) => {
-      const one = single(), v = one && toNodes(one)
-      if (!one || !v) return
+      const one = single(), subs = one && toSubs(one)
+      if (!one || !subs) return
       picked = new Set([i])
-      change(one, convert(v.nodes, v.closed, [i], kindOf(v.nodes[i]) === CORNER ? SMOOTH : CORNER), v.closed)
+      change(one, convertNodes(subs, [i], kindOf(flat(subs)[i]) === CORNER ? SMOOTH : CORNER))
     }
     const nodeAction = (kind: string) => {
-      const one = single(), v = one && toNodes(one)
-      if (!one || !v) return
-      const len = v.nodes.length, chosen = picked.size ? [...picked].sort((a, b) => a - b) : v.nodes.map((_, i) => i)
-      if (kind === 'select-all') { picked = new Set(v.nodes.map((_, i) => i)); draw(); return }
+      const one = single(), subs = one && toSubs(one)
+      if (!one || !subs) return
+      const some = [...picked], all = flat(subs).map((_, i) => i), chosen = some.length ? some : all
+      if (kind === 'select-all') { picked = new Set(all); draw(); return }
       if (kind === 'delete') {
-        if (!picked.size) return // never wipes the whole path
-        const left = v.nodes.filter((_, i) => !picked.has(i))
-        if (left.length < (v.closed ? 3 : 2)) return
-        picked = new Set()
-        return change(one, relax(left, v.closed), v.closed)
+        if (!some.length) return // never wipes the whole path
+        const left = deleteNodes(subs, some)
+        if (left) { picked = new Set(); change(one, left) }
+        return
       }
       if (kind === 'insert') {
-        const starts = Array.from({ length: v.closed ? len : len - 1 }, (_, i) => i).filter((i) => !picked.size || (picked.has(i) && picked.has((i + 1) % len)))
-        if (!starts.length) return
-        const outline = pathOf(v.nodes, v.closed)
-        ;[...starts].reverse().forEach((i) => outline.curves[i].divideAtTime(0.5))
-        const order: (number | null)[] = v.nodes.flatMap((_, i) => (starts.includes(i) ? [i, null] : [i]))
-        const nodes = read(outline).map((n, k) => (order[k] !== null && v.nodes[order[k]!][6] !== undefined ? [...n, v.nodes[order[k]!][6]] : n))
-        outline.remove()
-        picked = new Set(order.flatMap((o, k) => o === null ? [k] : []))
-        return change(one, nodes, v.closed)
+        const added = insertBetween(subs, some)
+        if (added) { picked = new Set(added.picks); change(one, added.subs) }
+        return
+      }
+      if (kind === 'break' || kind === 'close' || kind === 'simplify') {
+        const next = kind === 'break' ? breakAt(subs, some) : kind === 'close' ? closeCurves(subs, some) : smoothCurves(subs, some)
+        if (next) { picked = new Set(); change(one, next) }
+        return
       }
       const to = ({ corner: CORNER, smooth: SMOOTH, symmetric: SYMMETRIC, auto: AUTO } as Record<string, number>)[kind]
-      if (to !== undefined) change(one, convert(v.nodes, v.closed, chosen, to), v.closed)
+      if (to !== undefined) change(one, convertNodes(subs, chosen, to))
     }
     const onNode = (e: Event) => nodeAction((e as CustomEvent<string>).detail)
     window.addEventListener('node-action', onNode)
@@ -933,12 +1036,12 @@ export default function Canvas() {
     const dblclick = (e: MouseEvent) => {
       const st = useStore.getState(), p = view.viewToProject(local(e))
       if (st.tool === 'node') {
-        const one = single(), v = one && toNodes(one)
-        if (!one || !v || Date.now() - inserted < 600) return // the first click already added a node
-        const i = v.nodes.findIndex((n) => p.getDistance(new paper.Point(n[0], n[1])) * view.zoom < 9)
-        if (i >= 0) return toggleKind(i) // double-click a node: corner <-> smooth
-        const added = insertAt(v.nodes, v.closed, p, 7 / view.zoom) // double-click a curve: new node
-        if (added) { picked = new Set([added.index]); change(one, added.nodes, v.closed) }
+        const one = single(), subs = one && toSubs(one)
+        if (!one || !subs || Date.now() - inserted < 600) return // the first click already added a node
+        const i = flat(subs).findIndex((n) => p.getDistance(new paper.Point(n[0], n[1])) * view.zoom < 9)
+        if (i >= 0) return toggleKind(i) // double-click a node: sharp <-> smooth
+        const added = addNodeAt(subs, p, 7 / view.zoom) // double-click a curve: new node
+        if (added) { picked = new Set([added.index]); change(one, added.subs) }
         return
       }
       const g = ramp()
@@ -954,7 +1057,7 @@ export default function Canvas() {
       }
       if (st.tool !== 'select') return
       const s = hit(p, st.shapes)
-      if (s && toNodes(s)) { picked = new Set(); st.select([s.id]); st.setTool('node') }
+      if (s && toSubs(s)) { picked = new Set(); st.select([s.id]); st.setTool('node') }
     }
     canvas.addEventListener('dblclick', dblclick)
     canvas.addEventListener('gesturestart', noGesture)

@@ -14,10 +14,17 @@ export async function convertSelection() {
   if (!sources.length) throw new Error('Select a shape, path or text on the canvas first.')
   const parts: { d: string; rule: string }[] = []
   let bounds: paper.Rectangle | null = null
+  const compounded = new Set<string>()
   for (const source of sources) {
+    // a compound goes in once, as the shape it shows
+    if (source.compound && source.group) {
+      if (compounded.has(source.group)) continue
+      compounded.add(source.group)
+    }
+    const members = source.compound ? shapes.filter((m) => m.group === source.group && !m.hidden) : []
     if (source.type === 'text' && !canOutline(source.font)) throw new Error('3D text needs a Google or uploaded font.')
     const s = source.type === 'text' ? await outline(source) : source
-    const [item] = render([{ ...s, facet: undefined, extrude: undefined }])
+    const [item] = render((members.length > 1 ? members : [s]).map((m) => ({ ...m, facet: undefined, extrude: undefined })))
     const found = item instanceof paper.Group ? item.getItems({ match: (i: paper.Item) => i instanceof paper.CompoundPath || (i instanceof paper.Path && !(i.parent instanceof paper.CompoundPath)) }) : [item]
     for (const path of found) {
       const d = (path as paper.PathItem).pathData

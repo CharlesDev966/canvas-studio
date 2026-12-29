@@ -1,6 +1,8 @@
 import paper from 'paper'
 import { facetItem } from './facet'
-import { pathOf, absolute } from './pen'
+import { pathOf, absolute, read } from './pen'
+import { roundSub, radiusOf } from './corners'
+import { compounds } from './compound'
 import { useStore, Shape, Plane } from './store'
 import { cssFamily } from './googleFonts'
 import { paintAura, grainCanvas } from './aura'
@@ -147,9 +149,36 @@ export const withKids = (all: Shape[], ids: string[]) => {
   return all.filter((s) => ids.includes(s.id) || ids.includes(own.get(s.id)?.id ?? '')).map((s) => s.id)
 }
 
+// Members combined bottom to top, painted with the bottom one's style
+export function compoundItem(members: Shape[]): paper.Item {
+  const faces = members.map((m) => {
+    const item = makeFace({ ...m, facet: undefined, aura: undefined }) as paper.PathItem
+    if (item instanceof paper.Path) item.closed = true
+    return item
+  })
+  const base = members[0], style = faces[0]
+  const out = faces.slice(1).reduce<paper.PathItem>((a, b) => a[booleanOps[base.compound!]](b, { insert: false }), faces[0].clone({ insert: false }))
+  paper.project.activeLayer.addChild(out)
+  out.fillColor = style.fillColor
+  out.strokeColor = style.strokeColor
+  out.strokeWidth = style.strokeWidth
+  out.strokeCap = style.strokeCap
+  out.strokeJoin = style.strokeJoin
+  faces.forEach((f) => f.remove())
+  if (base.shadow) {
+    out.shadowColor = new paper.Color(0, 0, 0, 0.35)
+    out.shadowBlur = base.shadow
+    out.shadowOffset = new paper.Point(0, base.shadow / 3)
+  }
+  out.opacity = (base.opacity ?? 100) / 100
+  out.blendMode = base.blend ?? 'normal'
+  return out
+}
+
 // One damaged layer must never blank the whole canvas
-function safeItem(s: Shape): paper.Item {
+function safeItem(s: Shape, members?: Shape[]): paper.Item {
   try {
+    if (members && members.length > 1) return compoundItem(members)
     if (![s.x, s.y, s.width, s.height, s.rotation].every(Number.isFinite)) throw new Error('invalid numbers')
     return makeItem(s)
   } catch (error) {
@@ -159,9 +188,15 @@ function safeItem(s: Shape): paper.Item {
 }
 
 export function render(all: Shape[], only = all.map((s) => s.id)): paper.Item[] {
-  const own = owners(all), list = all.filter((s) => only.includes(s.id) && !s.hidden && !own.get(s.id)?.hidden)
-  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? safeItem(s) : new paper.Group({
-    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), safeItem(s), ...list.filter((c) => own.get(c.id) === s).map(safeItem)],
+  const own = owners(all), visible = (s: Shape) => !s.hidden && !own.get(s.id)?.hidden
+  const merged = compounds(all.filter(visible))
+  // asking for one member of a compound draws the whole compound, once, at its top member
+  const top = new Map<string, Shape[]>()
+  for (const members of merged.values()) if (members.some((m) => only.includes(m.id))) top.set(members[members.length - 1].id, members)
+  const list = all.filter((s) => top.has(s.id) || (only.includes(s.id) && visible(s) && !(s.compound && merged.has(s.group!))))
+  const draw = (s: Shape) => safeItem(s, top.get(s.id))
+  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? draw(s) : new paper.Group({
+    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), draw(s), ...list.filter((c) => own.get(c.id) === s).map(draw)],
     clipped: true
   }))
 }
@@ -189,7 +224,26 @@ export function textSize(s: Shape) {
   return size
 }
 
-export function makeFace(s: Shape): paper.Item {
+// Replaces the sharp outline with its live corners
+function withCorners(item: paper.Item, s: Shape): paper.Item {
+  const data = s.type === 'pen' ? s.nodes?.map((n) => n.slice(6)) : s.extras
+  if (!data?.some((e) => e[1] > 0)) return item
+  const paths = (item instanceof paper.CompoundPath ? item.children : [item]) as paper.Path[]
+  let k = 0
+  const rounded = paths.filter((p) => p.segments.length > 1).map((p) => {
+    const sub = { closed: p.closed, nodes: read(p).map((n) => [...n, ...(data[k++] ?? [])]) }
+    const out = roundSub(sub)
+    return pathOf(out.nodes, out.closed)
+  })
+  item.remove()
+  if (rounded.length === 1) return rounded[0]
+  const compound = new paper.CompoundPath({ children: rounded })
+  compound.fillRule = s.fillRule ?? 'evenodd'
+  return compound
+}
+
+// `sharp` skips live corners, for editing the underlying nodes
+export function makeFace(s: Shape, sharp = false): paper.Item {
   if (s.type === 'image') {
     const box = new paper.Rectangle(s.x, s.y, Math.max(s.width, 1), Math.max(s.height, 1))
     const raster = new paper.Raster(images.get(s.image!)!)
@@ -226,6 +280,7 @@ export function makeFace(s: Shape): paper.Item {
     item = textItem(s)
     item.bounds = box
   }
+  if (!sharp && (s.type === 'pen' || s.type === 'path')) item = withCorners(item, s)
   item.fillColor = s.fill ? new paper.Color(s.fill) : null
   if (s.fill && s.gradient) {
     // extruded sides and other flat copies still need a plain colour underneath
@@ -275,15 +330,28 @@ export function boundsOf(s: Shape) {
 export const booleanOps = { Unite: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' } as const
 
 // Bottom layer is the base: Subtract removes everything above it.
-export function applyBoolean(op: keyof typeof booleanOps) {
+export function applyBoolean(op: keyof typeof booleanOps, keep = false) {
   const { shapes, selected, edit, select } = useStore.getState()
   const list = shapes.filter((s) => selected.includes(s.id) && !s.hidden && !['text', 'image', 'frame'].includes(s.type))
   if (list.length < 2) return
-  const items = list.map((s) => {
-    const item = makeFace({ ...s, facet: undefined, aura: undefined }) as paper.PathItem
+  if (keep) {
+    // a compound: the originals stay as layers and are merged only when drawn
+    const group = crypto.randomUUID(), ids = new Set(list.map((s) => s.id)), top = list[list.length - 1].id
+    edit((all) => all.flatMap((s) => (s.id === top ? list.map((m) => ({ ...m, group, compound: op })) : ids.has(s.id) ? [] : [s])))
+    select([...ids])
+    return
+  }
+  // an existing compound takes part as the shape it shows, not as its separate members
+  const merged = compounds(list), done = new Set<string>()
+  const items = list.flatMap((s) => {
+    const members = s.compound ? merged.get(s.group!) : undefined
+    if (members && done.has(s.group!)) return []
+    if (members) done.add(s.group!)
+    const item = (members && members.length > 1 ? compoundItem(members) : makeFace({ ...s, facet: undefined, aura: undefined })) as paper.PathItem
     if (item instanceof paper.Path) item.closed = true
-    return item
+    return [item]
   })
+  if (items.length < 2) return items.forEach((i) => i.remove())
   const out = items.slice(1).reduce((a, b) => a[booleanOps[op]](b, { insert: false }), items[0])
   const d = out.pathData, b = out.bounds
   items.forEach((i) => i.remove())
@@ -291,6 +359,7 @@ export function applyBoolean(op: keyof typeof booleanOps) {
   const base = list[0], ids = new Set(list.map((s) => s.id))
   const result: Shape = {
     ...base, id: crypto.randomUUID(), type: 'path', name: `${op} ${base.name}`, d, points: undefined,
+    nodes: undefined, extras: undefined, compound: undefined, group: undefined, radius: undefined, shear: undefined,
     x: b.x, y: b.y, width: b.width, height: b.height, rotation: 0, iso: undefined, facet: undefined,
     fill: base.fill ?? base.stroke
   }

@@ -85,7 +85,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
         if (seen.has(s.group)) return null
         seen.add(s.group)
         const members = list.filter((m) => m.group === s.group)
-        if (members.length > 1) return row(s.group, depth, 'group', 'Group', members, members)
+        if (members.length > 1) return row(s.group, depth, 'group', members[0].compound ? `${members[0].compound} compound` : 'Group', members, members)
       }
       const kids = s.type === 'frame' ? top.filter((k) => own.get(k.id) === s) : []
       return row(s.id, depth, kind(s), s.name, [s], kids.length ? kids : null, s)
@@ -99,7 +99,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
     <section>
       <div className="flex items-center justify-end">
         <div className="flex">
-          {tool('add', 'Group selected', selected.length < 2, () => patch(selected, { group: crypto.randomUUID() }))}
+          {tool('add', 'Group selected', selected.length < 2, () => patch(selected, { group: crypto.randomUUID(), compound: undefined }))}
           {tool('up', 'Move up', !selected.length, () => shift(selected, 1))}
           {tool('down', 'Move down', !selected.length, () => shift(selected, -1))}
           {tool('copy', 'Duplicate', !selected.length, duplicate)}

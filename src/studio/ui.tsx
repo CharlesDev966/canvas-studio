@@ -22,7 +22,7 @@ export function Section({ id, title, children }: { id: string; title: string; ch
   )
 }
 
-export function IconButton({ label, on, disabled, onClick, children }: { label: string; on?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+export function IconButton({ label, on, disabled, onClick, children }: { label: string; on?: boolean; disabled?: boolean; onClick: (e: React.MouseEvent) => void; children: ReactNode }) {
   return (
     <button type="button" className={`icon ${on ? 'on' : ''}`} aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick}>{children}</button>
   )

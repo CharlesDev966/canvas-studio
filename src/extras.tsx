@@ -3,7 +3,7 @@ import { useBoard } from './board'
 import { useLibrary } from './library'
 import FontDialog from './components/FontDialog'
 import { removeGoogleFont } from './googleFonts'
-import { toNodes, fit } from './pen'
+import { toSubs, rewrite } from './vector'
 import { owners } from './geometry'
 import { useState } from 'react'
 import { removeBackground } from './cutout'
@@ -24,7 +24,7 @@ export function ObjectTools({ s }: { s: Shape }) {
     catch { alert('Could not remove the background.') }
     finally { setBusy(false) }
   }
-  const nodes = toNodes(s)
+  const nodes = toSubs(s)
   const slider = (label: string, value: number, min: number, max: number, patch: (n: number) => Partial<Shape>) => (
     <label className="block text-muted">{label}: {value}
       <input type="range" className="w-full" min={min} max={max} value={value} onChange={(e) => change(s.id, patch(e.target.valueAsNumber), s.id + label)} />
@@ -40,7 +40,7 @@ export function ObjectTools({ s }: { s: Shape }) {
   return (
     <section className="space-y-2">
       {nodes && tool !== 'node' && <button className={btn} onClick={() => setTool('node')}>Edit nodes</button>}
-      {nodes && tool === 'node' && <button className={btn} disabled={s.type === 'pen' && !!s.nodes} onClick={() => change(s.id, fit(nodes.nodes, nodes.closed))}>Convert to path</button>}
+      {nodes && tool === 'node' && <button className={btn} disabled={s.type === 'pen' && !!s.nodes} onClick={() => change(s.id, rewrite(s, nodes))}>Convert to path</button>}
       {s.type === 'rectangle' && <button className={btn} onClick={background}>Set as page background</button>}
       {s.type === 'image' && <>
         <h3 className="font-semibold">Background</h3>

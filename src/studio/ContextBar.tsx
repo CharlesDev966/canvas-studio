@@ -7,7 +7,8 @@ import { useBoard } from '../board'
 import { useLibrary } from '../library'
 import { applyBoolean, booleanOps } from '../geometry'
 import { canGradient, hasGradient } from '../gradient'
-import { toNodes } from '../pen'
+import { toSubs, canCorner } from '../vector'
+import CornerBar from './corners'
 import { weightName } from '../googleFonts'
 import { align, alignments, patchShape } from './actions'
 import GradientBar from './GradientBar'
@@ -18,8 +19,10 @@ import { tools } from './ToolStrip'
 const alignIcons = [AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal]
 const booleanIcons = { Unite: Combine, Subtract: SquareMinus, Intersect: Blend, Exclude: SquareX }
 const nodeActions: [string, string, string][] = [
-  ['corner', 'Corner', 'Sharp point, no handles (Shift+C)'], ['smooth', 'Smooth', 'Round the point into a curve (Shift+S)'],
-  ['symmetric', 'Symmetric', 'Both handles equal and opposite (Shift+Y)'], ['auto', 'Auto', 'Curve follows its neighbours by itself (Shift+A)'],
+  ['corner', 'Sharp', 'Zero handles (Shift+C)'], ['smooth', 'Smooth', 'Handles in line, lengths independent (Shift+S)'],
+  ['symmetric', 'Symmetric', 'Handles mirrored in angle and length (Shift+Y)'], ['auto', 'Auto', 'Curve follows its neighbours by itself (Shift+A)'],
+  ['break', 'Break Curve', 'Split the path at the picked node'], ['close', 'Close Curve', 'Join the open ends'],
+  ['simplify', 'Smooth Curve', 'Remove redundant nodes'],
   ['insert', 'Add node', 'Add a node between picked nodes (Insert)'], ['delete', 'Delete', 'Delete picked nodes (Delete)']
 ]
 
@@ -55,14 +58,15 @@ export default function ContextBar() {
   const operands = picked.filter((s) => !['text', 'image', 'frame'].includes(s.type)).length
   const gradient = !!one && !one.locked && canGradient(one) && (tool === 'gradient' || (tool === 'select' && hasGradient(one)))
   const info = tools.find((t) => t.id === tool)!
-  const group = (value: string | undefined) => edit((all) => all.map((s) => selected.includes(s.id) ? { ...s, group: value } : s))
+  const group = (value: string | undefined) => edit((all) => all.map((s) => selected.includes(s.id) ? { ...s, group: value, compound: undefined } : s))
 
   return (
     <div role="toolbar" aria-label="Context" className="bar z-10 h-9 shrink-0 overflow-x-auto border-b border-line px-2">
       <span className="w-[88px] shrink-0 truncate font-semibold">{gradient ? 'Gradient' : one && tool === 'select' ? one.name : info.name}</span>
       <span className="sep" />
       {gradient ? <GradientBar s={one} />
-        : tool === 'node' && one && toNodes(one) ? nodeActions.map(([id, label, tip]) => (
+        : tool === 'corner' && one && canCorner(one) ? <CornerBar s={one} />
+        : tool === 'node' && one && toSubs(one) ? nodeActions.map(([id, label, tip]) => (
           <button key={id} className="btn" title={tip} onClick={() => window.dispatchEvent(new CustomEvent('node-action', { detail: id }))}>{label}</button>
         ))
         : picked.length && (tool === 'select' || tool === 'text') ? <>
@@ -78,7 +82,7 @@ export default function ContextBar() {
             <div className="flex">
               {(Object.keys(booleanOps) as (keyof typeof booleanOps)[]).map((op) => {
                 const Icon = booleanIcons[op]
-                return <IconButton key={op} label={op} disabled={operands < 2} onClick={() => applyBoolean(op)}><Icon size={14} aria-hidden /></IconButton>
+                return <IconButton key={op} label={`${op} (Alt-click keeps the shapes editable)`} disabled={operands < 2} onClick={(e) => applyBoolean(op, e.altKey)}><Icon size={14} aria-hidden /></IconButton>
               })}
             </div>
             <span className="sep" />

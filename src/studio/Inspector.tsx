@@ -1,3 +1,4 @@
+import { Symbols, Assets, History } from './Reuse'
 import ColorStudio from './ColorStudio'
 import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -243,6 +244,9 @@ export default function Inspector({ className }: { className: string }) {
           </>}
           <FxPanel />
         </Section>
+        <Section id="symbols" title="Symbols"><Symbols /></Section>
+        <Section id="assets" title="Assets"><Assets /></Section>
+        <Section id="history" title="History"><History /></Section>
         <Section id="library" title="Library & Tools">
           <Library />
           <nav aria-label="Other tools" className="grid grid-cols-2 gap-1">

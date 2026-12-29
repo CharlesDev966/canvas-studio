@@ -85,6 +85,25 @@ function tilt(item: paper.Item, s: Shape) {
   item.segments.forEach((seg) => { seg.point = project(seg.point) })
 }
 
+const tint = (hex: string, alpha: number) => { const c = new paper.Color(hex); c.alpha = alpha; return c }
+
+function castShadow(item: paper.Item, s: Shape) {
+  item.shadowColor = tint(s.shadowColor ?? '#000000', (s.shadowAlpha ?? 35) / 100)
+  item.shadowBlur = s.shadow!
+  item.shadowOffset = new paper.Point(s.shadowX ?? 0, s.shadowY ?? s.shadow! / 3)
+}
+
+// Paper allows one shadow per item, so the glow is cast by a copy underneath
+function withGlow(item: paper.Item, glow: NonNullable<Shape['glow']>) {
+  const halo = item.clone({ insert: false })
+  halo.shadowColor = tint(glow.color, glow.intensity / 100)
+  halo.shadowBlur = glow.radius
+  halo.shadowOffset = new paper.Point(0, 0)
+  const group = new paper.Group()
+  group.addChildren([halo, item])
+  return group
+}
+
 export function makeItem(s: Shape): paper.Item {
   let item = solid(s)
   if (s.tiltX || s.tiltY) {
@@ -94,10 +113,9 @@ export function makeItem(s: Shape): paper.Item {
   if (s.shadow) {
     // an aura is a stack of layers: only its unclipped backing casts the shadow
     const caster = hasAura(s) && !s.extrude && item.children ? item.children[0] : item
-    caster.shadowColor = new paper.Color(0, 0, 0, 0.35)
-    caster.shadowBlur = s.shadow
-    caster.shadowOffset = new paper.Point(0, s.shadow / 3)
+    castShadow(caster, s)
   }
+  if (s.glow) item = withGlow(item, s.glow)
   if (s.blur) {
     const sharp = item.rasterize({ resolution: 144, insert: false }), pad = s.blur * 6
     const out = document.createElement('canvas')
@@ -146,7 +164,7 @@ export function owners(all: Shape[]) {
 
 export const withKids = (all: Shape[], ids: string[]) => {
   const own = owners(all)
-  return all.filter((s) => ids.includes(s.id) || ids.includes(own.get(s.id)?.id ?? '')).map((s) => s.id)
+  return all.filter((s) => ids.includes(s.id) || ids.includes(own.get(s.id)?.id ?? '') || ids.includes(s.clipTo ?? '')).map((s) => s.id)
 }
 
 // Members combined bottom to top, painted with the bottom one's style
@@ -166,13 +184,12 @@ export function compoundItem(members: Shape[]): paper.Item {
   out.strokeJoin = style.strokeJoin
   faces.forEach((f) => f.remove())
   if (base.shadow) {
-    out.shadowColor = new paper.Color(0, 0, 0, 0.35)
-    out.shadowBlur = base.shadow
-    out.shadowOffset = new paper.Point(0, base.shadow / 3)
+    castShadow(out, base)
   }
-  out.opacity = (base.opacity ?? 100) / 100
-  out.blendMode = base.blend ?? 'normal'
-  return out
+  const lit = base.glow ? withGlow(out, base.glow) : out
+  lit.opacity = (base.opacity ?? 100) / 100
+  lit.blendMode = base.blend ?? 'normal'
+  return lit
 }
 
 // One damaged layer must never blank the whole canvas
@@ -194,9 +211,15 @@ export function render(all: Shape[], only = all.map((s) => s.id)): paper.Item[] 
   const top = new Map<string, Shape[]>()
   for (const members of merged.values()) if (members.some((m) => only.includes(m.id))) top.set(members[members.length - 1].id, members)
   const list = all.filter((s) => top.has(s.id) || (only.includes(s.id) && visible(s) && !(s.compound && merged.has(s.group!))))
-  const draw = (s: Shape) => safeItem(s, top.get(s.id))
-  return list.filter((s) => !list.includes(own.get(s.id)!)).map((s) => s.type !== 'frame' ? draw(s) : new paper.Group({
-    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), draw(s), ...list.filter((c) => own.get(c.id) === s).map(draw)],
+  const clippedIn = (s: Shape) => list.find((p) => p.id === s.clipTo && p !== s)
+  const draw = (s: Shape): paper.Item => {
+    const item = safeItem(s, top.get(s.id)), inside = list.filter((c) => clippedIn(c) === s)
+    if (!inside.length) return item
+    const mask = makeFace({ ...s, aura: undefined, facet: undefined })
+    return new paper.Group({ children: [item, new paper.Group({ children: [mask, ...inside.map(draw)], clipped: true })] })
+  }
+  return list.filter((s) => !list.includes(own.get(s.id)!) && !clippedIn(s)).map((s) => s.type !== 'frame' ? draw(s) : new paper.Group({
+    children: [new paper.Path.Rectangle(new paper.Rectangle(s.x, s.y, s.width, s.height)), draw(s), ...list.filter((c) => own.get(c.id) === s && !clippedIn(c)).map(draw)],
     clipped: true
   }))
 }

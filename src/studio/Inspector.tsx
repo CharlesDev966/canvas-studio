@@ -9,6 +9,7 @@ import { canGradient, hasGradient, newGradient, stopsOf, useGradient, setStop } 
 import { defaultAura } from '../aura'
 import AuraFields from '../components/AuraFields'
 import LayersPanel from '../LayersPanel'
+import Effects from './Effects'
 import FxPanel from '../FxPanel'
 import ExportModal from '../ExportModal'
 import { ObjectTools, Arrange, Library } from '../extras'
@@ -70,12 +71,6 @@ function Appearance({ s }: { s: Shape }) {
   const stop = stops && (stops.find((t) => t.key === picked) ?? stops[0])
   return (
     <>
-      <div className="flex gap-1">
-        <NumberInput className="flex-1" label="Opacity" suffix="%" value={s.opacity ?? 100} min={0} max={100} onChange={(opacity) => set({ opacity })} />
-        <select aria-label="Blend mode" className="input flex-1" value={s.blend ?? 'normal'} onChange={(e) => set({ blend: e.target.value })}>
-          {['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten'].map((m) => <option key={m}>{m}</option>)}
-        </select>
-      </div>
       {s.type !== 'image' && <>
         {!(s.aura && s.fill) && (stop
           ? <Color label="Fill" value={stop.color} onChange={(color) => color ? patchShape(s.id, setStop(s, stop.key, { color }), s.id + 'stop' + stop.key + 'color') : set({ fill: null, gradient: undefined })} />
@@ -228,6 +223,7 @@ export default function Inspector({ className }: { className: string }) {
           {s?.mask && <button className="btn w-full" onClick={() => patchShape(s.id, { mask: undefined })}>Remove mask</button>}
         </Section>
         {s?.type === 'text' && <TextSection key={s.id} s={s} />}
+        {s && <Section id="effects" title="Effects (FX)"><Effects s={s} /></Section>}
         <Section id="layers" title="Layers"><LayersPanel shift={shift} reorder={reorder} /></Section>
         <Section id="effects" title="Effects / 3D">
           {s?.scene && <Suspense fallback={null}><Object3DPanel key={s.id} shape={s} /></Suspense>}

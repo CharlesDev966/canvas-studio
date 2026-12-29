@@ -33,6 +33,9 @@ export interface Shape {
   scene?: import('./tools/object3d/scene').Scene3D // re-editable 3D layer
   original?: string // image key from before background removal
   blur?: number
+  shadowColor?: string; shadowAlpha?: number; shadowX?: number; shadowY?: number
+  glow?: { radius: number; intensity: number; color: string }
+  clipTo?: string // id of the layer this one is clipped inside
   shadow?: number
   opacity?: number
   blend?: string

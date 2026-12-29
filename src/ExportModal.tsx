@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { artworkSVG, download } from './geometry'
+import { artworkSVG, download, rasterise } from './geometry'
 import { embedFonts } from './fontTools'
 import { applyFx, useFx } from './fx'
 import { gif, sticker } from './formats'
@@ -8,35 +8,25 @@ import { gif, sticker } from './formats'
 type Art = NonNullable<ReturnType<typeof artworkSVG>>
 const size = (art: Art, scale: number) => [Math.max(1, Math.ceil(art.width * scale)), Math.max(1, Math.ceil(art.height * scale))]
 
-// Rasterises the vector art at the target scale, then runs the same filter as the live preview.
-async function renderCanvas(art: Art, scale: number): Promise<HTMLCanvasElement> {
+// Rasterises with Paper, then runs the same filter as the live preview.
+export async function renderCanvas(art: Art, scale: number): Promise<HTMLCanvasElement> {
   const [w, h] = size(art, scale)
-  const sized = art.svg.replace(/width="[^"]*" height="[^"]*"/, `width="${w}" height="${h}" preserveAspectRatio="xMinYMin meet"`)
-  const url = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }))
-  try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h })
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-    ctx.drawImage(image, 0, 0, w, h)
-    // Safari can report an SVG as ready before the pictures inside it are, so draw again shortly after
-    if (art.svg.includes('<image')) {
-      await new Promise((done) => setTimeout(done, 300))
-      ctx.clearRect(0, 0, w, h)
-      ctx.drawImage(image, 0, 0, w, h)
-    }
-    // never hand over an empty file
-    const pixels = ctx.getImageData(0, 0, w, h).data
-    let visible = false
-    for (let i = 3; i < pixels.length && !visible; i += 4) visible = pixels[i] > 0
-    if (!visible) throw new Error('empty')
-    const fx = useFx.getState()
-    if (fx.mode !== 'off') ctx.putImageData(applyFx(ctx.getImageData(0, 0, w, h), fx, scale, -art.x * scale, -art.y * scale), 0, 0)
-    return canvas
-  } finally {
-    URL.revokeObjectURL(url)
+  await document.fonts.ready
+  const canvas = rasterise(art.shapes, art.ids, art, w, h, scale)
+  const ctx = canvas.getContext('2d')!
+  // never hand over an empty file
+  const pixels = ctx.getImageData(0, 0, w, h).data
+  let visible = art.background
+  for (let i = 3; i < pixels.length && !visible; i += 4) visible = pixels[i] > 0
+  if (!visible) throw new Error('empty')
+  const fx = useFx.getState()
+  if (fx.mode !== 'off') ctx.putImageData(applyFx(ctx.getImageData(0, 0, w, h), fx, scale, -art.x * scale, -art.y * scale), 0, 0)
+  if (art.background) { // behind the art, as the artboard is on screen
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, w, h)
   }
+  return canvas
 }
 
 const formats = ['PNG', 'SVG', 'GIF', 'Sticker'] as const

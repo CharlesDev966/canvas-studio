@@ -35,6 +35,7 @@ export interface Shape {
   blur?: number
   shadowColor?: string; shadowAlpha?: number; shadowX?: number; shadowY?: number
   glow?: { radius: number; intensity: number; color: string }
+  soft?: number // export only: blur to be written as an SVG filter
   clipTo?: string // id of the layer this one is clipped inside
   shadow?: number
   opacity?: number

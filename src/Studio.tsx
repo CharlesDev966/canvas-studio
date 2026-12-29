@@ -75,7 +75,7 @@ export default function Studio() {
         <IconButton label="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={16} aria-hidden /></IconButton>
         <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 size={16} aria-hidden /></IconButton>
         <span className="sep" />
-        <IconButton label="Snap to grid" on={snap} onClick={toggleSnap}><Magnet size={16} aria-hidden /></IconButton>
+        <IconButton label="Snap to whole pixels" on={snap} onClick={toggleSnap}><Magnet size={16} aria-hidden /></IconButton>
         <IconButton label="Show grid" on={grid} onClick={() => useBoard.setState({ grid: !grid })}><Grid3x3 size={16} aria-hidden /></IconButton>
         <SizeMenu />
         <nav aria-label="Other tools" className="ml-auto hidden gap-1 lg:flex">

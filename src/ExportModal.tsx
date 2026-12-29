@@ -9,7 +9,7 @@ type Art = NonNullable<ReturnType<typeof artworkSVG>>
 const size = (art: Art, scale: number) => [Math.max(1, Math.ceil(art.width * scale)), Math.max(1, Math.ceil(art.height * scale))]
 
 // Rasterises the vector art at the target scale, then runs the same filter as the live preview.
-async function renderCanvas(art: Art, scale: number): Promise<HTMLCanvasElement> {
+export async function renderCanvas(art: Art, scale: number): Promise<HTMLCanvasElement> {
   const [w, h] = size(art, scale)
   const sized = art.svg.replace(/width="[^"]*" height="[^"]*"/, `width="${w}" height="${h}" preserveAspectRatio="xMinYMin meet"`)
   const url = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }))

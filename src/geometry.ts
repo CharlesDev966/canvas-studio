@@ -398,12 +398,12 @@ export function download(blob: Blob, name: string) {
 }
 
 // The selection, or every visible layer when nothing is selected.
-export function artworkSVG() {
-  const { shapes, selected } = useStore.getState()
-  const list = shapes.filter((s) => !s.hidden && (!selected.length || selected.includes(s.id)))
+export function artworkSVG(region?: { shapes: Shape[]; ids: string[]; box: { x: number; y: number; w: number; h: number } }) {
+  const { shapes, selected: picked } = region ? { shapes: region.shapes, selected: region.ids } : useStore.getState()
+  const list = shapes.filter((s) => !s.hidden && (region ? picked.includes(s.id) : !picked.length || picked.includes(s.id)))
   if (!list.length) return null
   const group = new paper.Group(render(shapes, withKids(shapes, list.map((s) => s.id))))
-  const b = group.strokeBounds
+  const b = region ? new paper.Rectangle(region.box.x, region.box.y, region.box.w, region.box.h) : group.strokeBounds
   const rendered = withKids(shapes, list.map((s) => s.id))
   const texts = shapes.filter((s) => s.type === 'text' && rendered.includes(s.id))
   localiseTextGradients(group)

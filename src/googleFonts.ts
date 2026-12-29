@@ -43,14 +43,32 @@ function parseCss(css: string, weight: number) {
 }
 
 const found = new Map<string, Found>()
+const pending = new Map<string, Promise<Found>>()
+
+/** Weights learned when the font was added, so later visits don't ask for ones it lacks. */
+function savedWeights(name: string): number[] | undefined {
+  try {
+    const weights = JSON.parse(localStorage.getItem(KEY) ?? '[]').find((f: Wanted) => f.family === name)?.weights
+    return weights?.length ? weights : undefined
+  } catch { return undefined }
+}
+
+export function lookUp(name: string): Promise<Found> {
+  const known = found.get(name)
+  if (known) return Promise.resolve(known)
+  let request = pending.get(name) // callers that arrive together share one set of requests
+  if (!request) {
+    request = probe(name, savedWeights(name) ?? ALL).finally(() => pending.delete(name))
+    pending.set(name, request)
+  }
+  return request
+}
 
 // Asks for each weight on its own, because one missing weight fails a combined request.
-export async function lookUp(name: string): Promise<Found> {
-  const known = found.get(name)
-  if (known) return known
+async function probe(name: string, wanted: number[]): Promise<Found> {
   const title = name.replace(/\b[a-z]/g, (c) => c.toUpperCase())
   for (const attempt of new Set([name, title])) {
-    const results = await Promise.all(ALL.map(async (w) => {
+    const results = await Promise.all(wanted.map(async (w) => {
       try {
         const res = await fetch(cssUrl(attempt, [w]))
         return res.ok ? parseCss(await res.text(), w) : null

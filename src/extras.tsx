@@ -50,9 +50,6 @@ export function ObjectTools({ s }: { s: Shape }) {
         <button className={btn} disabled={busy} onClick={cut}>{busy ? 'Removing…' : 'Remove background'}</button>
         {s.original && <button className={btn} onClick={() => change(s.id, { image: s.original, original: undefined })}>Restore background</button>}
       </>}
-      <h3 className="font-semibold">Effects</h3>
-      {slider('Gaussian blur', s.blur ?? 0, 0, 40, (blur) => ({ blur }))}
-      {slider('Shadow', s.shadow ?? 0, 0, 60, (shadow) => ({ shadow }))}
       {s.type !== 'frame' && <>
         <h3 className="font-semibold">3D rotation</h3>
         {slider('Tilt X', s.tiltX ?? 0, -75, 75, (tiltX) => ({ tiltX }))}

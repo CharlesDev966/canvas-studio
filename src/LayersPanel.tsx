@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useStore, type Shape } from './store'
-import { owners, withKids } from './geometry'
+import { owners, withKids, makeItem } from './geometry'
+import NumberInput from './studio/NumberInput'
 
 const paths = {
   group: 'M4 20h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2H4a2 2 0 00-2 2v12a2 2 0 002 2z',
@@ -22,6 +23,24 @@ const kind = (s: Shape): keyof typeof paths => /^3d\b/i.test(s.name) ? 'cube'
   : s.type === 'rectangle' ? 'rect' : s.type === 'ellipse' ? 'circle' : s.type === 'text' ? 'text' : s.type === 'image' ? 'image' : s.type === 'frame' ? 'frame' : 'path'
 
 // hidden until hover on a mouse; always faintly visible on touch screens
+const blends = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten', 'color-dodge', 'color-burn', 'difference']
+const maskable = ['rectangle', 'ellipse', 'pen', 'path']
+
+function Thumb({ s }: { s: Shape }) {
+  const url = useMemo(() => {
+    try {
+      const item = makeItem({ ...s, hidden: false, opacity: 100, blend: 'normal', shadow: 0, glow: undefined, blur: 0 })
+      const size = Math.max(item.bounds.width, item.bounds.height, 1)
+      const raster = item.rasterize({ resolution: 72 * 48 / size, insert: false })
+      item.remove()
+      return raster.toDataURL()
+    } catch { return '' }
+  }, [s])
+  return <span className="grid h-6 w-6 shrink-0 place-items-center rounded" style={{ background: 'repeating-conic-gradient(#2a2a2e 0 25%, #3a3a40 0 50%) 0 0 / 8px 8px' }}>
+    {url && <img src={url} alt="" className="max-h-full max-w-full" />}
+  </span>
+}
+
 const quiet = 'opacity-50 [@media(hover:hover)]:opacity-0 group-hover:!opacity-70 focus-visible:!opacity-100'
 const iconButton = 'grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-bg hover:!opacity-100 disabled:opacity-30'
 
@@ -37,14 +56,22 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
   }
   const duplicate = () => {
     const ids = withKids(shapes, selected), groups = new Map<string, string>()
+    const copies = new Map(ids.map((id) => [id, crypto.randomUUID() as string]))
     const added = shapes.filter((s) => ids.includes(s.id)).map((s) => {
       if (s.group && !groups.has(s.group)) groups.set(s.group, crypto.randomUUID())
-      return { ...s, id: crypto.randomUUID(), name: `${s.name} copy`, group: s.group && groups.get(s.group), x: s.x + 20, y: s.y + 20 }
+      return { ...s, id: copies.get(s.id)!, clipTo: s.clipTo && (copies.get(s.clipTo) ?? s.clipTo), name: `${s.name} copy`, group: s.group && groups.get(s.group), x: s.x + 20, y: s.y + 20 }
     })
     edit((all) => [...all, ...added])
     select(added.map((s) => s.id))
   }
   const pick = (ids: string[], add: boolean) => select(!add ? ids : ids.every((id) => selected.includes(id)) ? selected.filter((id) => !ids.includes(id)) : [...new Set([...selected, ...ids])])
+
+  const clip = (from: string, to: Shape) => {
+    const moving = shapes.find((s) => s.id === from)
+    if (!moving || from === to.id || to.clipTo || moving.locked || shapes.some((s) => s.clipTo === from)) return
+    patch([from], { clipTo: to.id, group: undefined, compound: undefined })
+  }
+  const chosen = shapes.filter((s) => selected.includes(s.id) && !s.locked)
 
   const row = (key: string, depth: number, icon: keyof typeof paths, name: string, members: Shape[], children: Shape[] | null, lead?: Shape): ReactNode => {
     const ids = members.map((s) => s.id)
@@ -54,12 +81,15 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
     return (
       <div key={key}>
         <div draggable={!!lead} onDragStart={(e) => e.dataTransfer.setData('text/plain', lead!.id)} onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => { e.preventDefault(); reorder(e.dataTransfer.getData('text/plain'), lead?.id ?? ids[0]) }}
+          onDrop={(e) => { e.preventDefault(); const from = e.dataTransfer.getData('text/plain'); if (shapes.find((s) => s.id === from)?.clipTo) patch([from], { clipTo: undefined }); reorder(from, lead?.id ?? ids[0]) }}
           style={{ paddingLeft: 4 + depth * 14 }}
-          className={`group flex h-6 items-center gap-1 ${active ? 'bg-[color-mix(in_srgb,var(--accent)_13%,transparent)]' : 'hover:bg-bg'}`}>
+          className={`group flex h-7 items-center gap-1 ${active ? 'bg-[color-mix(in_srgb,var(--accent)_13%,transparent)]' : 'hover:bg-bg'}`}>
           {children ? <button className={iconButton} aria-label={open ? 'Collapse' : 'Expand'} aria-expanded={open} onClick={() => setClosed(open ? [...closed, key] : closed.filter((k) => k !== key))}><Svg name={open ? 'open' : 'right'} /></button> : <span className="w-6 shrink-0" />}
           <span className={`flex min-w-0 flex-1 items-center gap-2 ${hidden ? 'opacity-40' : ''}`}>
-            <Svg name={icon} />
+            {lead && !children?.some((c) => c.group) && lead.type !== 'frame'
+              ? <span title="Drop a layer here to clip it inside" onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => { if (!maskable.includes(lead.type)) return; e.preventDefault(); e.stopPropagation(); clip(e.dataTransfer.getData('text/plain'), lead) }}><Thumb s={lead} /></span>
+              : <Svg name={icon} />}
             {lead && renaming === lead.id
               ? <input autoFocus defaultValue={name} aria-label="Layer name" className="w-full min-w-0 rounded bg-bg px-1 outline-none ring-1 ring-accent"
                   onBlur={(e) => { const next = e.target.value.trim(); if (next && next !== name) patch([lead.id], { name: next }); setRenaming('') }}
@@ -87,7 +117,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
         const members = list.filter((m) => m.group === s.group)
         if (members.length > 1) return row(s.group, depth, 'group', members[0].compound ? `${members[0].compound} compound` : 'Group', members, members)
       }
-      const kids = s.type === 'frame' ? top.filter((k) => own.get(k.id) === s) : []
+      const kids = top.filter((k) => k.clipTo === s.id || (s.type === 'frame' && !k.clipTo && own.get(k.id) === s))
       return row(s.id, depth, kind(s), s.name, [s], kids.length ? kids : null, s)
     })
   }
@@ -97,6 +127,12 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
   )
   return (
     <section>
+      {chosen.length > 0 && <div className="mb-1 flex gap-1">
+        <NumberInput className="flex-1" label="Opacity" suffix="%" value={chosen[0].opacity ?? 100} min={0} max={100} onChange={(opacity) => patch(chosen.map((s) => s.id), { opacity })} />
+        <select aria-label="Blend mode" className="input flex-1" value={chosen[0].blend ?? 'normal'} onChange={(e) => patch(chosen.map((s) => s.id), { blend: e.target.value })}>
+          {blends.map((m) => <option key={m} value={m}>{m.replace('-', ' ').replace(/^./, (c) => c.toUpperCase())}</option>)}
+        </select>
+      </div>}
       <div className="flex items-center justify-end">
         <div className="flex">
           {tool('add', 'Group selected', selected.length < 2, () => patch(selected, { group: crypto.randomUUID(), compound: undefined }))}
@@ -107,7 +143,7 @@ export default function LayersPanel({ shift, reorder }: { shift: (ids: string[],
         </div>
       </div>
       {!shapes.length && <p className="px-2 text-muted">Draw a shape to add a layer.</p>}
-      {tree(top.filter((s) => !own.has(s.id)), 0)}
+      {tree(top.filter((s) => !own.has(s.id) && !shapes.some((p) => p.id === s.clipTo)), 0)}
     </section>
   )
 }

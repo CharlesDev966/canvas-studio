@@ -351,6 +351,7 @@ export default function Canvas() {
           const ring = new paper.Path.Circle(new paper.Point(pen[0][0], pen[0][1]), 9 / view.zoom)
           ring.strokeColor = new paper.Color('#2563eb')
           ring.strokeWidth = 1 / view.zoom
+          new paper.PointText({ point: cursor!.add(new paper.Point(12, 18).divide(view.zoom)), content: 'O', fontSize: 13 / view.zoom, fontWeight: 'bold', fillColor: new paper.Color('#3B82F6') })
         }
       }
       const chosen = tool === 'node' || tool === 'corner' || pen ? [] : shapes.filter((s) => selected.includes(s.id) && !s.hidden)

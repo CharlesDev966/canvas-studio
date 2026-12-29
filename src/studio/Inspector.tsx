@@ -1,3 +1,4 @@
+import ColorStudio from './ColorStudio'
 import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Box, Link2, Unlink2 } from 'lucide-react'
@@ -211,6 +212,7 @@ export default function Inspector({ className }: { className: string }) {
 
   return (
     <aside className={`flex min-h-0 flex-col border-line bg-panel ${className}`} aria-label="Studio panels">
+      <ColorStudio />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Section id="transform" title="Transform">{s ? <Transform key={s.id} s={s} /> : empty}<Arrange /></Section>
         <Section id="appearance" title="Appearance · Fill & Stroke">

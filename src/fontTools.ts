@@ -1,7 +1,7 @@
 import paper from 'paper'
 import { useLibrary } from './library'
 import { useStore, Shape } from './store'
-import { textItem, shapeMatrix } from './geometry'
+import { textItem, shapeMatrix, alongPath } from './geometry'
 import { rebase } from './gradient'
 import { binary, cssFamily, facesFor } from './googleFonts'
 
@@ -64,6 +64,21 @@ export async function outline(s: Shape): Promise<Shape> {
   const size = s.size ?? 24, weight = s.weight ?? 400, gap = s.spacing ?? 0, lead = size * (s.lineHeight ?? 1.2)
   const ruler = document.createElement('canvas').getContext('2d')!
   ruler.font = `${weight} ${size}px ${cssFamily(s.font!)}`
+  if (s.onPath) {
+    const whole = new paper.CompoundPath('')
+    for (const { c, w, angle, point } of alongPath(s)) {
+      const font = fonts.find((f) => f.charToGlyph(c).index !== 0)
+      if (!c.trim() || !font) continue
+      const glyph = new paper.CompoundPath(font.getPath(c, point.x - w / 2, point.y, size).toPathData(3))
+      glyph.rotate(angle, point)
+      whole.addChildren(glyph.removeChildren())
+      glyph.remove()
+    }
+    const b = whole.bounds, pathData = whole.pathData
+    whole.remove()
+    if (!pathData) throw new Error('There is no text to convert.')
+    return rebase(s, { ...s, type: 'path', name: `${s.name} outlines`, d: pathData, fillRule: 'nonzero', text: undefined, onPath: undefined, x: b.x, y: b.y, width: b.width, height: b.height })
+  }
   const d = (s.text ?? '').split('\n').flatMap((line, row) => {
     const chars = Array.from(line)
     const shift = -(ruler.measureText(line).width + gap * Math.max(0, chars.length - 1)) * ({ left: 0, center: 0.5, right: 1 }[s.align ?? 'left'])
@@ -83,7 +98,7 @@ export async function outline(s: Shape): Promise<Shape> {
   const path = new paper.CompoundPath(d)
   path.translate(from.topLeft.multiply(-1))
   path.scale(s.width / from.width, s.height / from.height, new paper.Point(0, 0))
-  path.translate(new paper.Point(s.x, s.y))
+  path.translate(new paper.Point(s.x, s.y - (s.baseline ?? 0)))
   const b = path.bounds, pathData = path.pathData
   path.remove()
   // shear, rotation and isometry turn about the box centre, which has moved

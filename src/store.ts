@@ -27,6 +27,8 @@ export interface Shape {
   fillRule?: 'nonzero' // glyph outlines overlap, so even-odd would punch holes
   aura?: Aura // replaces the flat or gradient fill while fill is set
   gradient?: Gradient
+  onPath?: { d: string; w: number; h: number; start: number; end: number; flip?: boolean } // d is relative to the box
+  baseline?: number
   shear?: number // horizontal skew in degrees
   lineHeight?: number
   locked?: boolean

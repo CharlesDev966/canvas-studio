@@ -228,8 +228,35 @@ export function render(all: Shape[], only = all.map((s) => s.id)): paper.Item[] 
 const ruler = document.createElement('canvas').getContext('2d')!
 
 // Laid out by hand so letter spacing also survives SVG export
+// Where each glyph of text on a path sits
+export function alongPath(s: Shape) {
+  const o = s.onPath!, size = s.size ?? 24, gap = s.spacing ?? 0
+  const path = new paper.Path(o.d)
+  path.scale(s.width / o.w || 1, s.height / o.h || 1, new paper.Point(0, 0))
+  path.translate(new paper.Point(s.x, s.y))
+  if (o.flip) path.reverse()
+  const len = path.length, at = (t: number) => (o.flip ? 1 - t : t) * len
+  const from = at(o.flip ? o.end : o.start), room = ((o.end - o.start + 1) % 1 || 1) * len
+  ruler.font = `${s.weight ?? 400} ${size}px ${cssFamily(s.font ?? 'sans-serif')}`
+  let x = 0
+  const out = Array.from((s.text ?? '').replace(/\n/g, ' ')).flatMap((c) => {
+    const w = ruler.measureText(c).width, mid = x + w / 2
+    x += w + gap
+    if (mid > room || (!path.closed && from + mid > len)) return []
+    const d = (from + mid) % len, t = path.getTangentAt(d), n = new paper.Point(t.y, -t.x)
+    return [{ c, w, angle: t.angle, point: path.getPointAt(d).add(n.multiply(s.baseline ?? 0)) }]
+  })
+  path.remove()
+  return out
+}
+
 export function textItem(s: Shape): paper.Item {
   const family = cssFamily(s.font ?? 'sans-serif'), weight = s.weight ?? 400, size = s.size ?? 24, lead = size * (s.lineHeight ?? 1.2), gap = s.spacing ?? 0
+  if (s.onPath) return new paper.Group(alongPath(s).map(({ c, w, angle, point }) => {
+    const glyph = new paper.PointText({ point: point.subtract([w / 2, 0]), content: c, fontSize: size, fontFamily: family, fontWeight: weight })
+    glyph.rotate(angle, point)
+    return glyph
+  }))
   ruler.font = `${weight} ${size}px ${family}`
   const at = (content: string, x: number, y: number) =>
     new paper.PointText({ point: [x, y], content, fontSize: size, fontFamily: family, fontWeight: weight, leading: lead })
@@ -302,7 +329,7 @@ export function makeFace(s: Shape, sharp = false): paper.Item {
     })
   } else {
     item = textItem(s)
-    item.bounds = box
+    if (!s.onPath) { item.bounds = box; item.translate(new paper.Point(0, -(s.baseline ?? 0))) }
   }
   if (!sharp && (s.type === 'pen' || s.type === 'path')) item = withCorners(item, s)
   item.fillColor = s.fill ? new paper.Color(s.fill) : null

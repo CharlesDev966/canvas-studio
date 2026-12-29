@@ -27,6 +27,7 @@ export interface Shape {
   fillRule?: 'nonzero' // glyph outlines overlap, so even-odd would punch holes
   aura?: Aura // replaces the flat or gradient fill while fill is set
   gradient?: Gradient
+  symbol?: { id: string; part: number } // layers sharing both are linked
   onPath?: { d: string; w: number; h: number; start: number; end: number; flip?: boolean } // d is relative to the box
   baseline?: number
   shear?: number // horizontal skew in degrees
@@ -60,6 +61,8 @@ export interface Shape {
   extrude?: { depth: number; count: number; angle: number } // angle in screen degrees, 90 = down
 }
 interface State {
+  sync: boolean
+  jump: (index: number) => void
   tool: Tool; shapes: Shape[]; selected: string[]; snap: boolean
   past: string[]; future: string[] // JSON snapshots of shapes
   setTool: (tool: Tool) => void
@@ -76,6 +79,31 @@ interface State {
 }
 let last = { key: '', at: 0 }
 
+// Carries a change inside a symbol to its linked copies, leaving each copy's place and scale alone
+const placement = new Set(['id', 'name', 'x', 'y', 'width', 'height', 'rotation', 'shear', 'tiltX', 'tiltY', 'group', 'symbol', 'locked', 'hidden', 'clipTo'])
+const form = ['d', 'points', 'nodes', 'extras', 'text', 'size', 'spacing', 'lineHeight']
+function linked(prev: Shape[], next: Shape[]): Shape[] {
+  const old = new Map(prev.map((s) => [s.id, s]))
+  let out = next
+  for (const s of next) {
+    const was = old.get(s.id)
+    if (!s.symbol || !was || was === s || !was.symbol) continue
+    const keys = [...new Set([...Object.keys(s), ...Object.keys(was)])].filter((k) => !placement.has(k) && JSON.stringify((s as any)[k]) !== JSON.stringify((was as any)[k]))
+    if (!keys.length) continue
+    out = out.map((o) => {
+      if (o.id === s.id || o.symbol?.id !== s.symbol!.id || o.symbol.part !== s.symbol!.part) return o
+      const copy: any = { ...o }
+      for (const k of keys) copy[k] = (s as any)[k]
+      if (keys.some((k) => form.includes(k))) {
+        const kx = o.width / (was.width || 1), ky = o.height / (was.height || 1)
+        Object.assign(copy, { x: o.x + (s.x - was.x) * kx, y: o.y + (s.y - was.y) * ky, width: s.width * kx, height: s.height * ky })
+      }
+      return copy
+    })
+  }
+  return out
+}
+
 export const useStore = create<State>((set, get) => {
   const travel = (from: 'past' | 'future', to: 'past' | 'future') => {
     const s = get(), snap = s[from].at(-1)
@@ -91,6 +119,16 @@ export const useStore = create<State>((set, get) => {
     if (before !== JSON.stringify(get().shapes)) set((s) => ({ past: [...s.past.slice(-99), before], future: [] }))
   }
   return {
+    sync: true,
+    jump: (index) => {
+      const s = get()
+      if (s.gesture !== null) return
+      const all = [...s.past, JSON.stringify(s.shapes), ...[...s.future].reverse()]
+      if (index === s.past.length || all[index] === undefined) return
+      const shapes: Shape[] = JSON.parse(all[index])
+      last.key = ''
+      set({ shapes, past: all.slice(0, index), future: all.slice(index + 1).reverse(), selected: s.selected.filter((id) => shapes.some((i) => i.id === id)) })
+    },
     tool: 'select', shapes: [], selected: [], snap: false, past: [], future: [], gesture: null,
     begin: () => { if (get().gesture === null) set({ gesture: JSON.stringify(get().shapes) }) },
     end: () => {
@@ -103,14 +141,14 @@ export const useStore = create<State>((set, get) => {
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     toggleSnap: () => set((s) => ({ snap: !s.snap })),
-    live: (shapes) => set({ shapes }),
+    live: (shapes) => set((s) => ({ shapes: s.sync ? linked(s.shapes, shapes) : shapes })),
     commit,
     edit: (fn, key = '') => {
-      if (get().gesture !== null) return set((s) => ({ shapes: fn(s.shapes) }))
+      if (get().gesture !== null) return set((s) => ({ shapes: s.sync ? linked(s.shapes, fn(s.shapes)) : fn(s.shapes) }))
       const before = JSON.stringify(get().shapes), now = Date.now()
       const merge = key && key === last.key && now - last.at < 800
       last = { key, at: now }
-      set((s) => ({ shapes: fn(s.shapes) }))
+      set((s) => ({ shapes: s.sync ? linked(s.shapes, fn(s.shapes)) : fn(s.shapes) }))
       if (!merge) commit(before)
     },
     undo: () => travel('past', 'future'),

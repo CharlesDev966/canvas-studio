@@ -7,6 +7,7 @@ import ExportPanel from './export/Panel'
 import { useSlices } from './export/slices'
 import Canvas from './Canvas'
 import TextPath from './studio/TextPath'
+import { CanvasReuse } from './studio/Reuse'
 import SizeMenu from './SizeMenu'
 import AutoOutline from './AutoOutline'
 import ExportModal from './ExportModal'
@@ -105,7 +106,7 @@ export default function Studio() {
         </div>}
         <div className="relative min-w-0 flex-1">
           <Canvas />
-          {exporting ? <Overlay /> : <><AutoOutline /><TextPath /></>}
+          {exporting ? <Overlay /> : <><AutoOutline /><TextPath /><CanvasReuse /></>}
         </div>
         {panels && exporting && <ExportPanel className="absolute inset-x-0 bottom-0 left-10 z-30 max-h-[50%] border-t md:static md:max-h-none md:w-64 md:shrink-0 md:border-l md:border-t-0" />}
         {panels && !exporting && <Inspector className="absolute inset-x-0 bottom-0 left-10 z-30 max-h-[50%] border-t md:static md:max-h-none md:w-64 md:shrink-0 md:border-l md:border-t-0" />}

@@ -130,6 +130,7 @@ export function makeItem(s: Shape): paper.Item {
   }
   item.opacity = (s.opacity ?? 100) / 100
   item.blendMode = s.blend ?? 'normal'
+  if (s.soft) item.data.soft = s.soft
   return item
 }
 
@@ -402,20 +403,96 @@ export function artworkSVG(region?: { shapes: Shape[]; ids: string[]; box: { x: 
   const { shapes, selected: picked } = region ? { shapes: region.shapes, selected: region.ids } : useStore.getState()
   const list = shapes.filter((s) => !s.hidden && (region ? picked.includes(s.id) : !picked.length || picked.includes(s.id)))
   if (!list.length) return null
-  const group = new paper.Group(render(shapes, withKids(shapes, list.map((s) => s.id))))
-  const b = region ? new paper.Rectangle(region.box.x, region.box.y, region.box.w, region.box.h) : group.strokeBounds
+  const ids = withKids(shapes, list.map((s) => s.id))
+  // blur stays vector in SVG: draw those layers sharp and filter them
+  const group = new paper.Group(render(shapes.map((s) => s.blur ? { ...s, blur: 0, soft: s.blur } : s), ids))
+  // leave room for effects that reach past the outline
+  const reach = Math.max(0, ...shapes.filter((s) => ids.includes(s.id)).map((s) => Math.max(
+    s.shadow ? s.shadow + Math.max(Math.abs(s.shadowX ?? 0), Math.abs(s.shadowY ?? s.shadow / 3)) : 0, s.glow?.radius ?? 0, (s.blur ?? 0) * 3)))
+  const b = region ? new paper.Rectangle(region.box.x, region.box.y, region.box.w, region.box.h) : group.strokeBounds.expand(reach * 2)
   const rendered = withKids(shapes, list.map((s) => s.id))
   const texts = shapes.filter((s) => s.type === 'text' && rendered.includes(s.id))
   localiseTextGradients(group)
+  const effects = tagEffects(group)
   const node = group.exportSVG({ precision: 2 }) as SVGElement
   group.remove()
   // inside a clipPath the winding rule is read from clip-rule, not fill-rule
   node.querySelectorAll('clipPath [fill-rule]').forEach((n) => n.setAttribute('clip-rule', n.getAttribute('fill-rule')!))
   ;[node, ...Array.from(node.querySelectorAll('*'))].forEach((n) =>
-    ['style', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset'].forEach((a) => n.removeAttribute(a)))
+    ['style', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'data-paper-data'].forEach((a) => n.removeAttribute(a)))
+  const defs = applyEffects(node, effects, b)
   const n = (v: number) => Math.round(v * 100) / 100
   // with gradients or clips Paper wraps the art in a second <svg>, which would cut it off at 0..width
   const inner = (node.nodeName === 'svg' ? Array.from(node.childNodes) : [node]).map((c) => new XMLSerializer().serializeToString(c)).join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${inner}</svg>`
-  return { svg, texts, x: b.x, y: b.y, width: b.width, height: b.height }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.width)}" height="${n(b.height)}" viewBox="${[b.x, b.y, b.width, b.height].map(n).join(' ')}">${defs}<g style="isolation:isolate">${inner}</g></svg>`
+  return { svg, texts, shapes, ids, background: false, x: b.x, y: b.y, width: b.width, height: b.height }
+}
+
+type Effect = { blend: string; soft?: number; shadow?: { color: string; alpha: number; blur: number; x: number; y: number } }
+
+// Name every item that has an effect, so it can be found again in the SVG
+function tagEffects(root: paper.Item) {
+  const found = new Map<string, Effect>()
+  const visit = (item: paper.Item) => {
+    const container = item instanceof paper.Group || item instanceof paper.Layer
+    const colour = !container && !item.clipMask ? item.shadowColor : null
+    const effect: Effect = {
+      blend: item.blendMode, soft: item.data.soft,
+      shadow: colour && colour.alpha > 0 ? { color: colour.toCSS(true), alpha: colour.alpha, blur: item.shadowBlur, x: item.shadowOffset.x, y: item.shadowOffset.y } : undefined
+    }
+    if (effect.blend !== 'normal' || effect.soft || effect.shadow) {
+      item.name = `fx${found.size}`
+      found.set(item.name, effect)
+    }
+    if (container) item.children.forEach(visit)
+  }
+  visit(root)
+  return found
+}
+
+// Wrappers carry the filters, so an item's own transform cannot rotate or scale them
+function applyEffects(root: SVGElement, effects: Map<string, Effect>, area: paper.Rectangle) {
+  const filters: string[] = []
+  const region = `filterUnits="userSpaceOnUse" x="${area.x - area.width}" y="${area.y - area.height}" width="${area.width * 3}" height="${area.height * 3}" color-interpolation-filters="sRGB"`
+  for (const node of [root, ...Array.from(root.querySelectorAll('[id]'))]) {
+    const id = node.getAttribute('id') ?? '', effect = effects.get(id)
+    if (!effect) continue
+    let outer = node
+    const wrap = (name: string, value: string) => {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+      outer.replaceWith(g)
+      g.appendChild(outer)
+      g.setAttribute(name, value)
+      outer = g
+    }
+    const filter = (kind: string, body: string) => {
+      filters.push(`<filter id="${id}-${kind}" ${region}>${body}</filter>`)
+      wrap('filter', `url(#${id}-${kind})`)
+    }
+    const s = effect.shadow
+    if (s) filter('shadow', `<feDropShadow dx="${s.x}" dy="${s.y}" stdDeviation="${s.blur / 2}" flood-color="${s.color}" flood-opacity="${s.alpha}"/>`)
+    if (effect.soft) filter('blur', `<feGaussianBlur stdDeviation="${effect.soft}"/>`)
+    if (effect.blend !== 'normal') wrap('style', `mix-blend-mode:${effect.blend}`)
+  }
+  return filters.length ? `<defs>${filters.join('')}</defs>` : ''
+}
+
+// Draws the layers with Paper itself, exactly as on screen, at any scale
+export function rasterise(shapes: Shape[], ids: string[], box: { x: number; y: number }, width: number, height: number, scale: number) {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height })
+  canvas.setAttribute('hidpi', 'off') // the scale asked for is the only scale
+  const before = paper.project, project = new paper.Project(canvas)
+  try {
+    project.activate()
+    project.view.viewSize = new paper.Size(width, height)
+    project.view.matrix = new paper.Matrix(scale, 0, 0, scale, -box.x * scale, -box.y * scale)
+    render(shapes, ids)
+    project.view.update()
+    const out = Object.assign(document.createElement('canvas'), { width, height })
+    out.getContext('2d', { willReadFrequently: true })!.drawImage(canvas, 0, 0, width, height)
+    return out
+  } finally {
+    project.remove()
+    before.activate()
+  }
 }

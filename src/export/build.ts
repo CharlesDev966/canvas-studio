@@ -15,6 +15,7 @@ async function art(box: Box, ids: string[], vector: boolean) {
   if (vector && outlines) shapes = await Promise.all(shapes.map((s) => s.type === 'text' && canOutline(s.font) ? outline(s) : s))
   const raw = artworkSVG({ shapes, ids, box })
   if (!raw) throw new Error('Nothing to export here')
+  raw.background = background
   if (background) raw.svg = raw.svg.replace(/(<svg[^>]*>)/, `$1<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="#fff"/>`)
   return { ...raw, svg: (await embedFonts(raw.svg, raw.texts.filter((t) => t.type === 'text'))).svg }
 }
